@@ -1,0 +1,102 @@
+isp:
+  resolution: [1920, 1080]
+  fps: 30
+  bit_depth: 10
+  bayer_pattern: RGGB
+
+modules:
+  blc:
+    black_level: 64
+    enabled: true
+
+  dpc:
+    threshold: 50
+    enabled: true
+
+  lsc:
+    enabled: true
+
+  raw_awb:
+    gain: [1.0, 1.0, 1.0]
+    mode: fixed
+    threshold: 0.1
+    enabled: true
+
+  rawnr:
+    algo: nlm
+    h: 15
+    iso: 100
+    enabled: true
+
+  demosaic:
+    algo: bilinear
+    enabled: true
+
+  false_color:
+    strength: 1.0
+    edge_threshold: 0.05
+    enabled: true
+
+  awb:
+    gain: [1.0, 1.0, 1.0]
+    enabled: true
+
+  ccm:
+    matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    enabled: true
+
+  dg:
+    gain: 1.0
+    mode: fixed
+    enabled: true
+
+  gamma:
+    value: 2.2
+    enabled: true
+
+  chroma_denoise:
+    d: 9
+    sigma_color: 50
+    sigma_space: 50
+    enabled: true
+
+  sharpen:
+    algo: conv
+    strength: 1.0
+    iso: 100
+    noise_adaptive: true
+    enabled: true
+
+  tone_mapping:
+    algo: global
+    target_brightness: 0.5
+    local_weight: 0.3
+    enabled: true
+
+  yuv_denoise:
+    temporal_window: 3
+
+  hdr:
+    exposure_frames: 3
+
+  mfnrc:
+    buffer_size: 3
+    spatial_strength: 10
+    motion_threshold: 0.02
+
+  scale:
+    algo: bilinear
+
+  output:
+    format: yuv420_nv12
+    bit_depth: 8
+
+power:
+  alpha: 1e-6
+  beta: 1e-9
+
+thermal:
+  T_ambient: 25.0
+  Rth: 10.0
+  tau: 60.0
+  T_threshold: 45.0
