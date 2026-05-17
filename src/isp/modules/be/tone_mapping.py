@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 
 
@@ -9,18 +10,14 @@ class ToneMapping:
 
     def _global_tone_map(self, img):
         lum = 0.299 * img[:, :, 0] + 0.587 * img[:, :, 1] + 0.114 * img[:, :, 2]
-        lum = np.clip(lum, 0, None)
-        num_bins = 256
-        hist, bin_edges = np.histogram(lum.ravel(), bins=num_bins, range=(0, lum.max() + 1e-6))
-        cdf = hist.cumsum().astype(np.float64)
-        cdf = cdf / (cdf[-1] + 1e-8)
-        bin_centers = (bin_edges[:-1] + bin_edges[1:]) * 0.5
-        lum_max = lum.max() + 1e-6
-        bin_idx = np.clip((lum / lum_max * (num_bins - 1)).astype(np.int32), 0, num_bins - 1)
-        mapped_lum = cdf[bin_idx] * self.target_brightness * 2.0
-        safe_lum = np.where(lum > 1e-8, lum, 1.0)
-        ratio = np.where(lum > 1e-8, mapped_lum / safe_lum, 1.0)
-        return img * ratio[:, :, np.newaxis]
+        current_brightness = float(lum.mean())
+        if current_brightness < 1e-8:
+            return img
+        if abs(current_brightness - self.target_brightness) / max(self.target_brightness, 1e-8) < 0.1:
+            return img
+        gain = self.target_brightness / current_brightness
+        gain = min(max(gain, 0.5), 3.0)
+        return img * gain
 
     def _local_tone_map(self, img):
         lum = 0.299 * img[:, :, 0] + 0.587 * img[:, :, 1] + 0.114 * img[:, :, 2]
@@ -46,15 +43,4 @@ class ToneMapping:
 
 
 def _gaussian_blur(img, ksize, sigma):
-    ax = np.arange(-ksize // 2 + 1.0, ksize // 2 + 1.0)
-    xx, yy = np.meshgrid(ax, ax)
-    kernel = np.exp(-(xx ** 2 + yy ** 2) / (2.0 * sigma ** 2))
-    kernel = kernel / kernel.sum()
-    pad = ksize // 2
-    padded = np.pad(img, pad, mode="reflect")
-    h, w = img.shape
-    out = np.zeros_like(img)
-    for i in range(ksize):
-        for j in range(ksize):
-            out += padded[i:i + h, j:j + w] * kernel[i, j]
-    return out
+    return cv2.GaussianBlur(img, (ksize, ksize), sigma)

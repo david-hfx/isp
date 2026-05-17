@@ -38,9 +38,18 @@ class RAWNR:
         h: 滤波强度参数（用于 NLM 和 Guided）
         template_window: 模板窗口大小（用于 NLM）
         search_window: 搜索窗口大小（用于 NLM）
+        bayer_aware: 是否启用 Bayer 通道感知降噪
+        pattern: Bayer 排列模式，"RGGB"/"GRBG"/"GBRG"/"BGGR"
     """
 
-    def __init__(self, algo="nlm", h=15, template_window=7, search_window=21, iso=100):
+    _PATTERNS = {
+        "RGGB": {"R": (0, 0), "G1": (0, 1), "G2": (1, 0), "B": (1, 1)},
+        "GRBG": {"R": (0, 1), "G1": (0, 0), "G2": (1, 1), "B": (1, 0)},
+        "GBRG": {"R": (1, 0), "G1": (1, 1), "G2": (0, 0), "B": (0, 1)},
+        "BGGR": {"R": (1, 1), "G1": (1, 0), "G2": (0, 1), "B": (0, 0)},
+    }
+
+    def __init__(self, algo="nlm", h=15, template_window=7, search_window=21, iso=100, bayer_aware=True, pattern="RGGB"):
         """初始化 RAW 域降噪模块.
 
         Args:
@@ -55,12 +64,18 @@ class RAWNR:
             template_window: NLM 模板窗口大小（奇数）
             search_window: NLM 搜索窗口大小（奇数）
             iso: ISO 感光度，用于噪声估计
+            bayer_aware: 是否启用 Bayer 通道感知降噪
+                 - True: 按颜色通道分别降噪，避免跨通道均衡化破坏色彩
+                 - False: 将整个 RAW 图作为单通道处理
+            pattern: Bayer 排列模式，"RGGB"/"GRBG"/"GBRG"/"BGGR"
         """
         self.algo = algo
         self.h = h
         self.template_window = template_window
         self.search_window = search_window
         self.iso = iso
+        self.bayer_aware = bayer_aware
+        self.pattern = pattern
 
     def noise_profile(self):
         return self.h * (self.iso / 100.0) ** 0.5
@@ -145,6 +160,30 @@ class RAWNR:
             return (denoised * raw_max).astype(np.uint16)
         return (denoised * 255).astype(np.uint8)
 
+    def _denoise_bayer_aware(self, raw):
+        """Bayer-aware 降噪：按颜色通道分别处理，避免跨通道均衡化。"""
+        pat = self._PATTERNS[self.pattern]
+        result = raw.copy()
+
+        channels = {}
+        for name, (r, c) in pat.items():
+            channels[name] = raw[r::2, c::2].copy()
+
+        if self.algo == "nlm":
+            for name in channels:
+                channels[name] = self._denoise_nlm(channels[name])
+        elif self.algo == "bilateral":
+            for name in channels:
+                channels[name] = self._denoise_bilateral(channels[name])
+        elif self.algo == "guided":
+            for name in channels:
+                channels[name] = self._denoise_guided(channels[name])
+
+        for name, (r, c) in pat.items():
+            result[r::2, c::2] = channels[name]
+
+        return result
+
     def __call__(self, raw):
         """执行 RAW 域降噪.
 
@@ -154,6 +193,9 @@ class RAWNR:
         Returns:
             降噪后的 RAW 图像，形状和 dtype 与输入相同
         """
+        if self.bayer_aware:
+            return self._denoise_bayer_aware(raw)
+
         if self.algo == "bilateral":
             return self._denoise_bilateral(raw)
         elif self.algo == "nlm":

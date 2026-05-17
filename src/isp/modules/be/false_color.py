@@ -35,19 +35,19 @@ class FalseColor:
         return mask
 
     def _rgb_to_yuv(self, img):
-        R = img[:, :, 0]
-        G = img[:, :, 1]
-        B = img[:, :, 2]
-        Y = 0.299 * R + 0.587 * G + 0.114 * B
-        U = -0.14713 * R - 0.28886 * G + 0.436 * B + 0.5
-        V = 0.615 * R - 0.51499 * G - 0.10001 * B + 0.5
-        return np.stack([Y, U, V], axis=2)
+        M = np.array([[0.299, 0.587, 0.114],
+                       [-0.14713, -0.28886, 0.436],
+                       [0.615, -0.51499, -0.10001]], dtype=np.float32)
+        yuv = img @ M.T
+        yuv[:, :, 1] += 0.5
+        yuv[:, :, 2] += 0.5
+        return yuv
 
     def _yuv_to_rgb(self, yuv):
-        Y = yuv[:, :, 0]
-        U = yuv[:, :, 1] - 0.5
-        V = yuv[:, :, 2] - 0.5
-        R = Y + 1.13983 * V
-        G = Y - 0.39465 * U - 0.58060 * V
-        B = Y + 2.03211 * U
-        return np.stack([R, G, B], axis=2)
+        yuv_c = yuv.copy()
+        yuv_c[:, :, 1] -= 0.5
+        yuv_c[:, :, 2] -= 0.5
+        M_inv = np.array([[1.0, 0.0, 1.13983],
+                           [1.0, -0.39465, -0.58060],
+                           [1.0, 2.03211, 0.0]], dtype=np.float32)
+        return yuv_c @ M_inv.T

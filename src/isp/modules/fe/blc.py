@@ -48,4 +48,5 @@ class BLC:
         """
         # 核心公式：pixel = max(0, pixel - black_level)
         # 然后用 max_value 裁剪，确保不超过允许范围
-        return np.clip(raw - self.black_level, 0, self.max_value).astype(raw.dtype)
+        result = raw.astype(np.float32) - self.black_level
+        return np.clip(result, 0, self.max_value).astype(raw.dtype)

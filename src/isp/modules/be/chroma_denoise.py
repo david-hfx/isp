@@ -9,22 +9,22 @@ class ChromaDenoise:
         self.sigma_space = sigma_space
 
     def _rgb_to_ycbcr(self, img):
-        r = img[:, :, 0]
-        g = img[:, :, 1]
-        b = img[:, :, 2]
-        y = 0.299 * r + 0.587 * g + 0.114 * b
-        cb = -0.169 * r - 0.331 * g + 0.5 * b + 0.5
-        cr = 0.5 * r - 0.419 * g - 0.081 * b + 0.5
-        return np.stack([y, cb, cr], axis=-1)
+        M = np.array([[0.299, 0.587, 0.114],
+                       [-0.169, -0.331, 0.5],
+                       [0.5, -0.419, -0.081]], dtype=np.float32)
+        ycbcr = img @ M.T
+        ycbcr[:, :, 1] += 0.5
+        ycbcr[:, :, 2] += 0.5
+        return ycbcr
 
     def _ycbcr_to_rgb(self, ycbcr):
-        y = ycbcr[:, :, 0]
-        cb = ycbcr[:, :, 1]
-        cr = ycbcr[:, :, 2]
-        r = y + 1.402 * (cr - 0.5)
-        g = y - 0.344 * (cb - 0.5) - 0.714 * (cr - 0.5)
-        b = y + 1.772 * (cb - 0.5)
-        return np.stack([r, g, b], axis=-1)
+        ycbcr_c = ycbcr.copy()
+        ycbcr_c[:, :, 1] -= 0.5
+        ycbcr_c[:, :, 2] -= 0.5
+        M_inv = np.array([[1.0, 0.0, 1.402],
+                           [1.0, -0.344, -0.714],
+                           [1.0, 1.772, 0.0]], dtype=np.float32)
+        return ycbcr_c @ M_inv.T
 
     def __call__(self, img):
         ycbcr = self._rgb_to_ycbcr(img)

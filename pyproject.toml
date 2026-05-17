@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "isp"
+version = "0.1.0"
+description = "ISP Pipeline Simulator with power and thermal modeling"
+requires-python = ">=3.10"
+dependencies = [
+    "imageio>=2.37.3",
+    "numpy>=1.24.0",
+    "opencv-python>=4.7.0",
+    "pyyaml>=6.0",
+    "rawpy>=0.27.0",
+    "scipy>=1.10.0",
+]
+
+[project.optional-dependencies]
+torch = [
+    "torch>=2.0.0",
+    "torchvision>=0.15.0",
+]
+dev = [
+    "pytest>=7.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

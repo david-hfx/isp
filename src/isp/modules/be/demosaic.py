@@ -20,7 +20,6 @@ Bayer 格式说明：
 """
 
 import numpy as np
-import cv2
 
 _PATTERNS = {
     "RGGB": {"R": (0, 0), "G1": (0, 1), "G2": (1, 0), "B": (1, 1)},
@@ -56,7 +55,7 @@ class Demosaic:
 
     def _normalize_raw(self, raw):
         if raw.dtype == np.uint16:
-            max_val = float(2 ** self.bit_depth - 1)
+            max_val = max(float(raw.max()), 1.0)
             return raw.astype(np.float32) / max_val
         elif raw.dtype == np.uint8:
             return raw.astype(np.float32) / 255.0
@@ -79,77 +78,123 @@ class Demosaic:
         br = p[3:H+3, 3:W+3]
 
         pat = _PATTERNS[self.pattern]
-
-        pos_R = np.zeros((H, W), bool)
-        pos_R[pat["R"][0]::2, pat["R"][1]::2] = True
-        pos_G1 = np.zeros((H, W), bool)
-        pos_G1[pat["G1"][0]::2, pat["G1"][1]::2] = True
-        pos_G2 = np.zeros((H, W), bool)
-        pos_G2[pat["G2"][0]::2, pat["G2"][1]::2] = True
-        pos_B = np.zeros((H, W), bool)
-        pos_B[pat["B"][0]::2, pat["B"][1]::2] = True
+        r_r, r_c = pat["R"]
+        g1_r, g1_c = pat["G1"]
+        g2_r, g2_c = pat["G2"]
+        b_r, b_c = pat["B"]
 
         R_out = np.zeros((H, W), np.float32)
         G_out = np.zeros((H, W), np.float32)
         B_out = np.zeros((H, W), np.float32)
 
-        R_out[pos_R] = c[pos_R]
-        self._fill_channel(R_out, pat["R"], pos_G1, pos_G2, pos_B,
-                           le, ri, tp, bt, tl, tr, bl, br)
+        R_out[r_r::2, r_c::2] = c[r_r::2, r_c::2]
+        B_out[b_r::2, b_c::2] = c[b_r::2, b_c::2]
+        G_out[g1_r::2, g1_c::2] = c[g1_r::2, g1_c::2]
+        G_out[g2_r::2, g2_c::2] = c[g2_r::2, g2_c::2]
 
-        B_out[pos_B] = c[pos_B]
-        self._fill_channel(B_out, pat["B"], pos_G1, pos_G2, pos_R,
-                           le, ri, tp, bt, tl, tr, bl, br)
+        if r_r == g1_r:
+            R_out[g1_r::2, g1_c::2] = ((le + ri) / 2.0)[g1_r::2, g1_c::2]
+        else:
+            R_out[g1_r::2, g1_c::2] = ((tp + bt) / 2.0)[g1_r::2, g1_c::2]
 
-        G_out[pos_G1] = c[pos_G1]
-        G_out[pos_G2] = c[pos_G2]
-        G_out[pos_R] = ((le + ri + tp + bt) / 4.0)[pos_R]
-        G_out[pos_B] = ((le + ri + tp + bt) / 4.0)[pos_B]
+        if r_r == g2_r:
+            R_out[g2_r::2, g2_c::2] = ((le + ri) / 2.0)[g2_r::2, g2_c::2]
+        else:
+            R_out[g2_r::2, g2_c::2] = ((tp + bt) / 2.0)[g2_r::2, g2_c::2]
+
+        R_out[b_r::2, b_c::2] = ((tl + tr + bl + br) / 4.0)[b_r::2, b_c::2]
+
+        if b_r == g1_r:
+            B_out[g1_r::2, g1_c::2] = ((le + ri) / 2.0)[g1_r::2, g1_c::2]
+        else:
+            B_out[g1_r::2, g1_c::2] = ((tp + bt) / 2.0)[g1_r::2, g1_c::2]
+
+        if b_r == g2_r:
+            B_out[g2_r::2, g2_c::2] = ((le + ri) / 2.0)[g2_r::2, g2_c::2]
+        else:
+            B_out[g2_r::2, g2_c::2] = ((tp + bt) / 2.0)[g2_r::2, g2_c::2]
+
+        B_out[r_r::2, r_c::2] = ((tl + tr + bl + br) / 4.0)[r_r::2, r_c::2]
+
+        G_out[r_r::2, r_c::2] = ((le + ri + tp + bt) / 4.0)[r_r::2, r_c::2]
+        G_out[b_r::2, b_c::2] = ((le + ri + tp + bt) / 4.0)[b_r::2, b_c::2]
 
         return np.clip(np.stack([R_out, G_out, B_out], axis=-1), 0.0, 1.0)
 
-    def _fill_channel(self, out, color_pos, pos_G1, pos_G2, pos_diag,
-                      le, ri, tp, bt, tl, tr, bl, br):
-        cr = color_pos[0]
-        g1r = _PATTERNS[self.pattern]["G1"][0]
-        g2r = _PATTERNS[self.pattern]["G2"][0]
-
-        if g1r == cr:
-            out[pos_G1] = ((le + ri) / 2.0)[pos_G1]
-        else:
-            out[pos_G1] = ((tp + bt) / 2.0)[pos_G1]
-
-        if g2r == cr:
-            out[pos_G2] = ((le + ri) / 2.0)[pos_G2]
-        else:
-            out[pos_G2] = ((tp + bt) / 2.0)[pos_G2]
-
-        out[pos_diag] = ((tl + tr + bl + br) / 4.0)[pos_diag]
-
     def _edge_aware(self, raw):
-        code_map = {
-            "RGGB": cv2.COLOR_BAYER_RG2RGB_EA,
-            "GRBG": cv2.COLOR_BAYER_GR2RGB_EA,
-            "GBRG": cv2.COLOR_BAYER_GB2RGB_EA,
-            "BGGR": cv2.COLOR_BAYER_BG2RGB_EA,
-        }
-        code = code_map.get(self.pattern)
-        if code is None:
-            return self._bilinear(raw)
+        raw_f = self._normalize_raw(raw)
+        H, W = raw_f.shape
+        p = np.pad(raw_f, 2, mode='reflect')
 
-        if raw.dtype == np.uint16:
-            actual_max = raw.max()
-            actual_min = raw.min()
-            actual_range = float(actual_max - actual_min)
-            if actual_range > 0:
-                scaled = (raw.astype(np.float32) - actual_min) / actual_range * 255.0
-                raw_input = np.clip(scaled, 0, 255).astype(np.uint8)
-            else:
-                raw_input = np.full(raw.shape, 128, dtype=np.uint8)
-        elif raw.dtype == np.float32:
-            raw_input = np.clip(raw * 255.0, 0, 255).astype(np.uint8)
+        pat = _PATTERNS[self.pattern]
+        r_r, r_c = pat["R"]
+        g1_r, g1_c = pat["G1"]
+        g2_r, g2_c = pat["G2"]
+        b_r, b_c = pat["B"]
+
+        R_out = np.zeros((H, W), np.float32)
+        G_out = np.zeros((H, W), np.float32)
+        B_out = np.zeros((H, W), np.float32)
+
+        R_out[r_r::2, r_c::2] = raw_f[r_r::2, r_c::2]
+        B_out[b_r::2, b_c::2] = raw_f[b_r::2, b_c::2]
+        G_out[g1_r::2, g1_c::2] = raw_f[g1_r::2, g1_c::2]
+        G_out[g2_r::2, g2_c::2] = raw_f[g2_r::2, g2_c::2]
+
+        G_out[r_r::2, r_c::2] = self._ea_interp_g(p, H, W, r_r, r_c)
+        G_out[b_r::2, b_c::2] = self._ea_interp_g(p, H, W, b_r, b_c)
+
+        c = p[2:H+2, 2:W+2]
+        le = p[2:H+2, 1:W+1]
+        ri = p[2:H+2, 3:W+3]
+        tp = p[1:H+1, 2:W+2]
+        bt = p[3:H+3, 2:W+2]
+        tl = p[1:H+1, 1:W+1]
+        tr = p[1:H+1, 3:W+3]
+        bl = p[3:H+3, 1:W+1]
+        br = p[3:H+3, 3:W+3]
+
+        if r_r == g1_r:
+            R_out[g1_r::2, g1_c::2] = ((le + ri) / 2.0)[g1_r::2, g1_c::2]
         else:
-            raw_input = raw.astype(np.uint8)
+            R_out[g1_r::2, g1_c::2] = ((tp + bt) / 2.0)[g1_r::2, g1_c::2]
 
-        rgb = cv2.cvtColor(raw_input, code)
-        return rgb.astype(np.float32) / 255.0
+        if r_r == g2_r:
+            R_out[g2_r::2, g2_c::2] = ((le + ri) / 2.0)[g2_r::2, g2_c::2]
+        else:
+            R_out[g2_r::2, g2_c::2] = ((tp + bt) / 2.0)[g2_r::2, g2_c::2]
+
+        R_out[b_r::2, b_c::2] = ((tl + tr + bl + br) / 4.0)[b_r::2, b_c::2]
+
+        if b_r == g1_r:
+            B_out[g1_r::2, g1_c::2] = ((le + ri) / 2.0)[g1_r::2, g1_c::2]
+        else:
+            B_out[g1_r::2, g1_c::2] = ((tp + bt) / 2.0)[g1_r::2, g1_c::2]
+
+        if b_r == g2_r:
+            B_out[g2_r::2, g2_c::2] = ((le + ri) / 2.0)[g2_r::2, g2_c::2]
+        else:
+            B_out[g2_r::2, g2_c::2] = ((tp + bt) / 2.0)[g2_r::2, g2_c::2]
+
+        B_out[r_r::2, r_c::2] = ((tl + tr + bl + br) / 4.0)[r_r::2, r_c::2]
+
+        return np.clip(np.stack([R_out, G_out, B_out], axis=-1), 0.0, 1.0)
+
+    @staticmethod
+    def _ea_interp_g(p, H, W, row_off, col_off):
+        h_left = p[row_off+2:H+row_off+2:2, col_off:W+col_off:2]
+        h_right = p[row_off+2:H+row_off+2:2, col_off+4:W+col_off+4:2]
+        v_top = p[row_off:H+row_off:2, col_off+2:W+col_off+2:2]
+        v_bottom = p[row_off+4:H+row_off+4:2, col_off+2:W+col_off+2:2]
+
+        dh = np.abs(h_left - h_right)
+        dv = np.abs(v_top - v_bottom)
+
+        g_h = (p[row_off+2:H+row_off+2:2, col_off+1:W+col_off+1:2] +
+               p[row_off+2:H+row_off+2:2, col_off+3:W+col_off+3:2]) / 2.0
+        g_v = (p[row_off+1:H+row_off+1:2, col_off+2:W+col_off+2:2] +
+               p[row_off+3:H+row_off+3:2, col_off+2:W+col_off+2:2]) / 2.0
+        g_avg = (g_h + g_v) / 2.0
+
+        return np.where(dh < dv, g_h,
+                        np.where(dh > dv, g_v, g_avg)).astype(np.float32)

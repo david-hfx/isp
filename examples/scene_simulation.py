@@ -5,9 +5,9 @@ sys.path.insert(0, '/Users/xuhongfei/Code/isp')
 
 import numpy as np
 
-from src.isp.models.bandwidth import BandwidthModel
-from src.isp.models.power import PowerModel
-from src.isp.models.thermal import ThermalModel
+from isp.models.bandwidth import BandwidthModel
+from isp.models.power import PowerModel
+from isp.models.thermal import ThermalModel
 
 
 SCENE_PROFILES = {

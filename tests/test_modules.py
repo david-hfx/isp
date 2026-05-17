@@ -16,8 +16,8 @@
 import numpy as np
 import pytest
 
-from src.isp.modules import BLC, LSC, Demosaic, AWB, CCM, GammaCorrection, Sharpen
-from src.isp.modules.be.yuv_denoise import YUVDenoise
+from isp.modules import BLC, LSC, Demosaic, AWB, CCM, GammaCorrection, Sharpen
+from isp.modules.be.yuv_denoise import YUVDenoise
 
 
 def test_blc():

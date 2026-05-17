@@ -6,7 +6,7 @@ sys.path.insert(0, '/Users/xuhongfei/Code/isp')
 import numpy as np
 import yaml
 
-from src.isp.pipeline import ISPipeline
+from isp.pipeline import ISPipeline
 
 
 def generate_test_raw(H=1080, W=1920, bit_depth=10, pattern="RGGB"):

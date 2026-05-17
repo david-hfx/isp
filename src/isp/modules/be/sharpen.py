@@ -56,7 +56,7 @@ class Sharpen:
         self.noise_adaptive = noise_adaptive
 
     def __call__(self, img):
-        effective_strength = self.strength / (1.0 + self.iso / 1600.0) if self.noise_adaptive else self.strength
+        effective_strength = self.strength / (1.0 + self.iso / 6400.0) if self.noise_adaptive else self.strength
         if self.algo == "conv":
             return self._conv(img, effective_strength)
         elif self.algo == "usm":
@@ -68,13 +68,7 @@ class Sharpen:
         kernel = np.array([[-1, -1, -1],
                            [-1,  9, -1],
                            [-1, -1, -1]], dtype=np.float32) * effective_strength
-
-        result = np.zeros_like(img)
-        # 对 R/G/B 三个通道分别应用卷积
-        for c in range(3):
-            result[:, :, c] = cv2.filter2D(img[:, :, c], -1, kernel)
-
-        return np.clip(result, 0, 1)
+        return np.clip(cv2.filter2D(img, -1, kernel), 0, 1)
 
     def _usm(self, img, effective_strength):
         blurred = cv2.GaussianBlur(img, (0, 0), 1.0)

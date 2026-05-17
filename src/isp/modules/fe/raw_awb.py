@@ -10,11 +10,12 @@ class RAWAWB:
         "BGGR": (1, 1, 0, 1, 1, 0, 0, 0),
     }
 
-    def __init__(self, gain=(1.0, 1.0, 1.0), mode="fixed", threshold=0.1, pattern="RGGB"):
+    def __init__(self, gain=(1.0, 1.0, 1.0), mode="fixed", threshold=0.1, pattern="RGGB", strength=1.0):
         self.gain = np.array(gain, dtype=np.float32)
         self.mode = mode
         self.threshold = threshold
         self.pattern = pattern.upper()
+        self.strength = strength
         if self.pattern not in self._PATTERNS:
             raise ValueError(f"Unsupported pattern: {pattern}")
 
@@ -51,11 +52,13 @@ class RAWAWB:
         if self.mode == "auto" and wb_stat is not None:
             self.gain = self.compute_gain_from_stat(wb_stat)
 
+        effective_gain = np.array([1.0 + self.strength * (g - 1.0) for g in self.gain], dtype=np.float32)
+
         r_r, r_c, g1_r, g1_c, g2_r, g2_c, b_r, b_c = self._PATTERNS[self.pattern]
 
-        R_gain = self.gain[0]
-        G_gain = self.gain[1]
-        B_gain = self.gain[2]
+        R_gain = effective_gain[0]
+        G_gain = effective_gain[1]
+        B_gain = effective_gain[2]
 
         dtype = raw.dtype
         result = raw.astype(np.float32)

@@ -44,12 +44,15 @@ class ISPipeline:
             gain=m.get("raw_awb", {}).get("gain", [1.0, 1.0, 1.0]),
             mode=m.get("raw_awb", {}).get("mode", "fixed"),
             threshold=m.get("raw_awb", {}).get("threshold", 0.1),
-            pattern=pattern
+            pattern=pattern,
+            strength=m.get("raw_awb", {}).get("strength", 1.0),
         )
         self._modules["rawnr"] = RAWNR(
             algo=m.get("rawnr", {}).get("algo", "nlm"),
             h=m.get("rawnr", {}).get("h", 15),
-            iso=m.get("rawnr", {}).get("iso", 100)
+            iso=m.get("rawnr", {}).get("iso", 100),
+            bayer_aware=m.get("rawnr", {}).get("bayer_aware", True),
+            pattern=m.get("rawnr", {}).get("pattern", pattern)
         )
         self._modules["demosaic"] = Demosaic(
             pattern=pattern,
@@ -121,7 +124,7 @@ class ISPipeline:
         module_cfg = self.cfg.get("modules", {}).get(name, {})
         return module_cfg.get("enabled", True)
 
-    def run(self, raw, enable_modules=None):
+    def run(self, raw, enable_modules=None, callback=None):
         x = raw.copy()
 
         for name in self.MODULE_ORDER:
@@ -133,18 +136,23 @@ class ISPipeline:
             if module is None:
                 continue
             x = module(x)
+            if callback is not None:
+                callback(name, x)
 
         return np.clip(x, 0, 1)
 
-    def run_with_3a(self, raw, pattern="RGGB"):
+    def run_with_3a(self, raw, pattern="RGGB", callback=None):
         x = raw.copy()
         stat_module = A3AStat()
 
         x = self._modules["blc"](x)
+        if callback is not None:
+            callback("blc", x)
         stat_result = stat_module(x, pattern=pattern)
 
         if self._modules.get("raw_awb") and self._is_module_enabled("raw_awb"):
-            self._modules["raw_awb"].gain = self._modules["raw_awb"].compute_gain_from_stat(stat_result["wb"])
+            if getattr(self._modules["raw_awb"], "mode", "fixed") == "auto":
+                self._modules["raw_awb"].gain = self._modules["raw_awb"].compute_gain_from_stat(stat_result["wb"])
 
         if self._modules.get("dg") and self._is_module_enabled("dg"):
             self._modules["dg"].gain = self._modules["dg"].compute_gain_from_stat(stat_result["ae"])
@@ -158,6 +166,8 @@ class ISPipeline:
             if module is None:
                 continue
             x = module(x)
+            if callback is not None:
+                callback(name, x)
 
         return np.clip(x, 0, 1)
 

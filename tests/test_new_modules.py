@@ -3,12 +3,12 @@
 import numpy as np
 import pytest
 
-from src.isp.modules.fe.stat_3a import AEStat, WBStat, AFStat, A3AStat
-from src.isp.modules.be.raw_nr import RAWNR
-from src.isp.modules.pe.hdr import HDRFusion
-from src.isp.modules.pe.mfnrc import MFNRC
-from src.isp.modules.pe.scale import Scale
-from src.isp.modules.pe.output import Output
+from isp.modules.fe.stat_3a import AEStat, WBStat, AFStat, A3AStat
+from isp.modules.be.raw_nr import RAWNR
+from isp.modules.pe.hdr import HDRFusion
+from isp.modules.pe.mfnrc import MFNRC
+from isp.modules.pe.scale import Scale
+from isp.modules.pe.output import Output
 
 
 def test_ae_stat():
@@ -54,7 +54,7 @@ def test_a3a_stat():
 
 def test_awb_auto():
     """测试 AWB 自动增益计算."""
-    from src.isp.modules.be.awb import AWB
+    from isp.modules.be.awb import AWB
 
     awb = AWB(mode="auto", threshold=0.1)
     img = np.ones((100, 100, 3), dtype=np.float32) * 0.5

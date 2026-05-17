@@ -9,7 +9,7 @@ class DG:
     def compute_gain_from_stat(self, ae_stat, target_brightness=0.5):
         global_avg = ae_stat.get("global_avg", 0.0)
         gain = target_brightness / (global_avg + 1e-6)
-        return float(np.clip(gain, 0.25, 4.0))
+        return float(np.clip(gain, 0.25, 8.0))
 
     def __call__(self, img, ae_stat=None):
         gain = self.gain

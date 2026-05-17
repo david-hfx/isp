@@ -53,6 +53,9 @@ class GammaCorrection:
             即 input 的 (1/gamma) 次方
             当 gamma=2.2 时，output = input^(1/2.2)
         """
-        # 先裁剪到 [0, 1] 避免数值问题
-        # 然后执行幂运算
-        return np.power(np.clip(img, 0, 1), 1.0 / self.gamma)
+        clipped = np.clip(img, 0, 1)
+        if self.gamma == 2.2:
+            return np.where(clipped <= 0.0031308,
+                            12.92 * clipped,
+                            1.055 * np.power(clipped, 1.0 / 2.4) - 0.055)
+        return np.power(clipped, 1.0 / self.gamma)

@@ -20,6 +20,7 @@ modules:
     gain: [1.0, 1.0, 1.0]
     mode: fixed
     threshold: 0.1
+    strength: 0.7
     enabled: true
 
   rawnr:

@@ -10,7 +10,7 @@
 import numpy as np
 import pytest
 
-from src.isp.pipeline import ISPipeline
+from isp.pipeline import ISPipeline
 
 
 def generate_test_raw(H=1080, W=1920, bit_depth=10):

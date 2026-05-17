@@ -25,7 +25,12 @@ class DPC:
             axis=-1,
         )
 
-        median = np.median(neighbors, axis=-1)
+        n = neighbors.shape[-1]
+        mid = n // 2
+        partitioned = np.partition(neighbors, mid, axis=-1)
+        median = partitioned[..., mid].astype(np.float64)
+        if n % 2 == 0:
+            median = (partitioned[..., mid - 1].astype(np.float64) + median) / 2.0
 
         if np.issubdtype(raw.dtype, np.integer):
             median = np.round(median).astype(raw.dtype)

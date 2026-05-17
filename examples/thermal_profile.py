@@ -6,9 +6,9 @@ sys.path.insert(0, '/Users/xuhongfei/Code/isp')
 import numpy as np
 import matplotlib.pyplot as plt
 
-from src.isp.models.thermal import ThermalModel
-from src.isp.models.power import PowerModel
-from src.isp.models.bandwidth import BandwidthModel
+from isp.models.thermal import ThermalModel
+from isp.models.power import PowerModel
+from isp.models.bandwidth import BandwidthModel
 
 
 def simulate_scene(scene_name, duration, power_mw, dt=1/30):
