@@ -40,10 +40,11 @@ class Demosaic:
         bit_depth: 输入 RAW 数据的位深，用于正确归一化 uint16 数据
     """
 
-    def __init__(self, pattern="RGGB", algo="bilinear", bit_depth=10):
+    def __init__(self, pattern="RGGB", algo="bilinear", bit_depth=10, white_level=None):
         self.pattern = pattern
         self.algo = algo
         self.bit_depth = bit_depth
+        self.white_level = white_level if white_level is not None else (1 << bit_depth) - 1
 
     def __call__(self, raw):
         if self.algo == "bilinear":
@@ -55,10 +56,11 @@ class Demosaic:
 
     def _normalize_raw(self, raw):
         if raw.dtype == np.uint16:
-            max_val = max(float(raw.max()), 1.0)
+            max_val = max(float(self.white_level), 1.0)
             return raw.astype(np.float32) / max_val
         elif raw.dtype == np.uint8:
-            return raw.astype(np.float32) / 255.0
+            max_val = max(min(float(self.white_level), 255.0), 1.0)
+            return raw.astype(np.float32) / max_val
         else:
             return raw.astype(np.float32)
 

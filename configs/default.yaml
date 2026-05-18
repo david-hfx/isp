@@ -3,6 +3,19 @@ isp:
   fps: 30
   bit_depth: 10
   bayer_pattern: RGGB
+  white_level: 1023
+
+profiles:
+  preview:
+    pe_modules: [scale, output]
+    output_format: yuv420_nv12
+  night:
+    modules: [blc, dpc, lsc, raw_awb, rawnr, demosaic, awb, ccm, dg, gamma, chroma_denoise, sharpen, tone_mapping]
+    pe_modules: [mfnrc, output]
+  hdr:
+    pe_modules: [hdr, tone_mapping, output]
+  video:
+    pe_modules: [yuv_denoise, scale, output]
 
 modules:
   blc:
@@ -25,6 +38,7 @@ modules:
 
   rawnr:
     algo: nlm
+    preset: quality
     h: 15
     iso: 100
     enabled: true
@@ -87,6 +101,7 @@ modules:
 
   scale:
     algo: bilinear
+    target_size: [720, 1280]
 
   output:
     format: yuv420_nv12
@@ -101,3 +116,7 @@ thermal:
   Rth: 10.0
   tau: 60.0
   T_threshold: 45.0
+
+thermal_policy:
+  enabled: true
+  disable_modules: [rawnr, mfnrc, sharpen, tone_mapping]

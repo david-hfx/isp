@@ -1,5 +1,6 @@
-import torch
 import pytest
+
+torch = pytest.importorskip("torch")
 
 from isp.pipeline_torch import (
     TorchBLC, TorchDPC, TorchLSC, TorchRAWAWB, TorchRAWRNR,

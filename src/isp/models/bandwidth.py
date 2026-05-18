@@ -66,7 +66,7 @@ class BandwidthModel:
         frame_size = H * W
         # 计算当前模块的带宽
         bw = frame_size * self.bytes_per_pixel * passes
-        self.stats[module] = bw
+        self.stats[module] = self.stats.get(module, 0) + bw
         return bw
 
     def total(self):

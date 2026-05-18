@@ -37,7 +37,7 @@ class AWB:
         threshold: 白点检测阈值，默认 0.1（R/G 和 B/G 在 1±threshold 内视为白点）
     """
 
-    def __init__(self, gain=(1.0, 1.0, 1.0), mode="fixed", threshold=0.1):
+    def __init__(self, gain=(1.0, 1.0, 1.0), mode="fixed", threshold=0.1, gain_clip=(0.5, 3.0)):
         """初始化 AWB 模块.
 
         Args:
@@ -52,6 +52,7 @@ class AWB:
         self.mode = mode
         self.gain = np.array(gain, dtype=np.float32)
         self.threshold = threshold
+        self.gain_clip = gain_clip
         self.fine_tune = True
 
     def compute_gain_from_stat(self, wb_stat):
@@ -103,8 +104,9 @@ class AWB:
             B_gain = global_G / (global_B + eps)
 
         # 限制增益范围，避免过大或过小
-        R_gain = np.clip(R_gain, 0.95, 1.05)
-        B_gain = np.clip(B_gain, 0.95, 1.05)
+        gain_min, gain_max = self.gain_clip
+        R_gain = np.clip(R_gain, gain_min, gain_max)
+        B_gain = np.clip(B_gain, gain_min, gain_max)
 
         return np.array([R_gain, 1.0, B_gain], dtype=np.float32)
 

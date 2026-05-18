@@ -3,16 +3,20 @@ import cv2
 
 
 class ChromaDenoise:
+    RGB_TO_YCBCR = np.array([[0.299, 0.587, 0.114],
+                             [-0.169, -0.331, 0.5],
+                             [0.5, -0.419, -0.081]], dtype=np.float32)
+    YCBCR_TO_RGB = np.array([[1.0, 0.0, 1.402],
+                             [1.0, -0.344, -0.714],
+                             [1.0, 1.772, 0.0]], dtype=np.float32)
+
     def __init__(self, d=9, sigma_color=50, sigma_space=50):
         self.d = d
         self.sigma_color = sigma_color
         self.sigma_space = sigma_space
 
     def _rgb_to_ycbcr(self, img):
-        M = np.array([[0.299, 0.587, 0.114],
-                       [-0.169, -0.331, 0.5],
-                       [0.5, -0.419, -0.081]], dtype=np.float32)
-        ycbcr = img @ M.T
+        ycbcr = img @ self.RGB_TO_YCBCR.T
         ycbcr[:, :, 1] += 0.5
         ycbcr[:, :, 2] += 0.5
         return ycbcr
@@ -21,10 +25,7 @@ class ChromaDenoise:
         ycbcr_c = ycbcr.copy()
         ycbcr_c[:, :, 1] -= 0.5
         ycbcr_c[:, :, 2] -= 0.5
-        M_inv = np.array([[1.0, 0.0, 1.402],
-                           [1.0, -0.344, -0.714],
-                           [1.0, 1.772, 0.0]], dtype=np.float32)
-        return ycbcr_c @ M_inv.T
+        return ycbcr_c @ self.YCBCR_TO_RGB.T
 
     def __call__(self, img):
         ycbcr = self._rgb_to_ycbcr(img)

@@ -28,6 +28,10 @@ def generate_test_raw(H=1080, W=1920, bit_depth=10):
     return np.clip(raw, 0, max_val).astype(np.uint16)
 
 
+def generate_small_raw(H=64, W=64, bit_depth=10):
+    return generate_test_raw(H, W, bit_depth)
+
+
 def test_pipeline_basic():
     """测试基本流水线功能.
 
@@ -82,3 +86,68 @@ def test_pipeline_different_patterns():
         raw = generate_test_raw()
         rgb = pipeline.run(raw)
         assert rgb.shape == (1080, 1920, 3)
+
+
+def test_pipeline_full_pe_output_and_trace():
+    config = {
+        "isp": {"bit_depth": 10, "white_level": 1023, "bayer_pattern": "RGGB", "fps": 30},
+        "modules": {
+            "rawnr": {"enabled": False},
+            "scale": {"target_size": [32, 32]},
+            "output": {"format": "rgb888"},
+        },
+        "thermal_policy": {"enabled": False},
+    }
+    pipeline = ISPipeline(config)
+    raw = generate_small_raw()
+    result = pipeline.run(raw, pe_modules=["scale", "output"])
+    stats = pipeline.stats()
+
+    assert result["format"] == "rgb888"
+    assert result["rgb"].shape == (32, 32, 3)
+    assert stats["module_count"] > 0
+    assert stats["total_elapsed_ms"] > 0
+    assert stats["total_bandwidth_bytes"] > 0
+    assert stats["temperature_c"] >= 25.0
+    assert any(event["name"] == "output" for event in stats["trace"])
+
+
+def test_pipeline_hdr_multiframe_output():
+    config = {
+        "isp": {"bit_depth": 10, "white_level": 1023, "bayer_pattern": "RGGB"},
+        "modules": {
+            "rawnr": {"enabled": False},
+            "output": {"format": "rgb888"},
+        },
+        "thermal_policy": {"enabled": False},
+    }
+    pipeline = ISPipeline(config)
+    frames = [generate_small_raw(seed_h, 64) for seed_h in (64, 64, 64)]
+    result = pipeline.run(frames, pe_modules=["hdr", "output"])
+
+    assert result["format"] == "rgb888"
+    assert result["rgb"].shape == (64, 64, 3)
+    assert any(event["name"] == "hdr" for event in pipeline.stats()["trace"])
+
+
+def test_pipeline_thermal_policy_skips_hot_modules():
+    config = {
+        "isp": {"bit_depth": 10, "white_level": 1023, "bayer_pattern": "RGGB", "fps": 30},
+        "modules": {
+            "rawnr": {"enabled": True, "algo": "bilateral"},
+            "output": {"format": "rgb888"},
+        },
+        "thermal": {"T_ambient": 25.0, "Rth": 10.0, "tau": 60.0, "T_threshold": 20.0},
+        "thermal_policy": {"enabled": True, "disable_modules": ["rawnr", "sharpen", "tone_mapping"]},
+    }
+    pipeline = ISPipeline(config)
+    raw = generate_small_raw()
+    pipeline.run(raw, pe_modules=["output"])
+
+    skipped = [event for event in pipeline.stats()["trace"] if event["skipped"]]
+    assert any(event["name"] == "rawnr" for event in skipped)
+
+
+def test_pipeline_config_validation_rejects_bad_pattern():
+    with pytest.raises(ValueError, match="Unsupported Bayer pattern"):
+        ISPipeline({"isp": {"bayer_pattern": "BAD"}})

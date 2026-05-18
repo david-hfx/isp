@@ -3,6 +3,12 @@ import cv2
 
 
 class FalseColor:
+    RGB_TO_YUV = np.array([[0.299, 0.587, 0.114],
+                           [-0.14713, -0.28886, 0.436],
+                           [0.615, -0.51499, -0.10001]], dtype=np.float32)
+    YUV_TO_RGB = np.array([[1.0, 0.0, 1.13983],
+                           [1.0, -0.39465, -0.58060],
+                           [1.0, 2.03211, 0.0]], dtype=np.float32)
 
     def __init__(self, strength=1.0, edge_threshold=0.05):
         self.strength = strength
@@ -35,10 +41,7 @@ class FalseColor:
         return mask
 
     def _rgb_to_yuv(self, img):
-        M = np.array([[0.299, 0.587, 0.114],
-                       [-0.14713, -0.28886, 0.436],
-                       [0.615, -0.51499, -0.10001]], dtype=np.float32)
-        yuv = img @ M.T
+        yuv = img @ self.RGB_TO_YUV.T
         yuv[:, :, 1] += 0.5
         yuv[:, :, 2] += 0.5
         return yuv
@@ -47,7 +50,4 @@ class FalseColor:
         yuv_c = yuv.copy()
         yuv_c[:, :, 1] -= 0.5
         yuv_c[:, :, 2] -= 0.5
-        M_inv = np.array([[1.0, 0.0, 1.13983],
-                           [1.0, -0.39465, -0.58060],
-                           [1.0, 2.03211, 0.0]], dtype=np.float32)
-        return yuv_c @ M_inv.T
+        return yuv_c @ self.YUV_TO_RGB.T

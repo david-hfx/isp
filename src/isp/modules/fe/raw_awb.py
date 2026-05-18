@@ -10,12 +10,14 @@ class RAWAWB:
         "BGGR": (1, 1, 0, 1, 1, 0, 0, 0),
     }
 
-    def __init__(self, gain=(1.0, 1.0, 1.0), mode="fixed", threshold=0.1, pattern="RGGB", strength=1.0):
+    def __init__(self, gain=(1.0, 1.0, 1.0), mode="fixed", threshold=0.1, pattern="RGGB", strength=1.0,
+                 bit_depth=10, white_level=None):
         self.gain = np.array(gain, dtype=np.float32)
         self.mode = mode
         self.threshold = threshold
         self.pattern = pattern.upper()
         self.strength = strength
+        self.white_level = white_level if white_level is not None else (1 << bit_depth) - 1
         if self.pattern not in self._PATTERNS:
             raise ValueError(f"Unsupported pattern: {pattern}")
 
@@ -69,8 +71,8 @@ class RAWAWB:
         result[b_r::2, b_c::2] *= B_gain
 
         if dtype == np.uint8:
-            result = np.clip(result, 0, 255)
+            result = np.clip(result, 0, min(self.white_level, 255))
         elif dtype == np.uint16:
-            result = np.clip(result, 0, 65535)
+            result = np.clip(result, 0, min(self.white_level, 65535))
 
         return result.astype(dtype)

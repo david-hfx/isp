@@ -51,6 +51,7 @@ class PowerModel:
         "lsc": lambda H, W: H * W * 1,
         "raw_awb": lambda H, W: H * W * 2,
         "denoise": lambda H, W: H * W * 50,
+        "rawnr": lambda H, W: H * W * 50,
         "demosaic": lambda H, W: H * W * 10,
         "false_color": lambda H, W: H * W * 15,
         "awb": lambda H, W: H * W * 3,
@@ -60,6 +61,11 @@ class PowerModel:
         "chroma_denoise": lambda H, W: H * W * 30,
         "sharpen": lambda H, W: H * W * 27,
         "tone_mapping": lambda H, W: H * W * 20,
+        "yuv_denoise": lambda H, W: H * W * 20,
+        "hdr": lambda H, W: H * W * 12,
+        "mfnrc": lambda H, W: H * W * 60,
+        "scale": lambda H, W: H * W * 4,
+        "output": lambda H, W: H * W * 4,
     }
 
     def __init__(self, alpha=1e-6, beta=1e-9):
@@ -105,7 +111,7 @@ class PowerModel:
         """
         ops = self.calc_ops(module, H, W)
         power = self.alpha * ops + self.beta * bandwidth * 1e6
-        self.stats[module] = power
+        self.stats[module] = self.stats.get(module, 0.0) + power
         return power
 
     def total_power(self):

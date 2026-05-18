@@ -15,6 +15,7 @@
 - **硬件模型**：带宽统计、功耗估算、热响应模拟
 - **PyTorch 支持**：GPU 加速、FLOPs 统计
 - **多场景 profile**：预览、夜景、HDR、视频
+- **执行追踪**：模块耗时、带宽、功耗、温度、DVFS 状态
 
 ## 快速开始
 
@@ -29,6 +30,9 @@ pytest tests/ -v
 python examples/basic_pipeline.py
 python examples/scene_simulation.py
 python examples/thermal_profile.py
+
+# 运行轻量性能基准
+python examples/benchmark_pipeline.py --scene preview --resolution 720p --iterations 3
 ```
 
 ## 项目结构
@@ -85,6 +89,7 @@ PE (Post-Engine): HDR → MFNRC → Scale → Output
 - 各模块算法开关
 - 功耗系数 (alpha/beta)
 - 热阈值 (T_threshold, Rth, tau)
+- PE 输出链路和 thermal-aware 降级策略
 
 ## 模块列表
 

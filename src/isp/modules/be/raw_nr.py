@@ -49,7 +49,14 @@ class RAWNR:
         "BGGR": {"R": (1, 1), "G1": (1, 0), "G2": (0, 1), "B": (0, 0)},
     }
 
-    def __init__(self, algo="nlm", h=15, template_window=7, search_window=21, iso=100, bayer_aware=True, pattern="RGGB"):
+    PRESETS = {
+        "fast": {"template_window": 3, "search_window": 9, "h_scale": 0.7},
+        "quality": {"template_window": 7, "search_window": 21, "h_scale": 1.0},
+        "extreme": {"template_window": 7, "search_window": 31, "h_scale": 1.25},
+    }
+
+    def __init__(self, algo="nlm", h=15, template_window=7, search_window=21, iso=100,
+                 bayer_aware=True, pattern="RGGB", preset="quality", bit_depth=10, white_level=None):
         """初始化 RAW 域降噪模块.
 
         Args:
@@ -71,14 +78,23 @@ class RAWNR:
         """
         self.algo = algo
         self.h = h
-        self.template_window = template_window
-        self.search_window = search_window
+        preset_cfg = self.PRESETS.get(preset, self.PRESETS["quality"])
+        self.template_window = template_window if template_window != 7 else preset_cfg["template_window"]
+        self.search_window = search_window if search_window != 21 else preset_cfg["search_window"]
+        self.h_scale = preset_cfg["h_scale"]
         self.iso = iso
         self.bayer_aware = bayer_aware
         self.pattern = pattern
+        self.bit_depth = bit_depth
+        self.white_level = white_level if white_level is not None else (1 << bit_depth) - 1
 
     def noise_profile(self):
-        return self.h * (self.iso / 100.0) ** 0.5
+        base = self.h * self.h_scale * (self.iso / 100.0) ** 0.5
+        if self.iso < 400:
+            return base * 0.3
+        elif self.iso > 1600:
+            return base * 1.2
+        return base
 
     def _prepare_for_denoise(self, raw):
         """准备降噪输入数据.
@@ -87,7 +103,7 @@ class RAWNR:
         """
         if raw.dtype == np.uint16:
             raw_norm = raw.astype(np.float32)
-            raw_max = float(np.max(raw_norm)) if np.max(raw_norm) > 0 else 255.0
+            raw_max = max(float(self.white_level), 1.0)
             return np.clip(raw_norm / raw_max * 255, 0, 255).astype(np.uint8), raw_max, True
         return raw, 255.0, False
 
@@ -145,7 +161,7 @@ class RAWNR:
         """
         if raw.dtype == np.uint16:
             raw_norm = raw.astype(np.float32)
-            raw_max = float(np.max(raw_norm)) if np.max(raw_norm) > 0 else 255.0
+            raw_max = max(float(self.white_level), 1.0)
             raw_float = np.clip(raw_norm / raw_max, 0, 1).astype(np.float32)
         else:
             raw_float = raw.astype(np.float32) / 255.0

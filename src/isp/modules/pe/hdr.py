@@ -82,7 +82,7 @@ class HDRFusion:
             "bright_ratio": bright_ratio
         }
 
-    def local_blend(self, frames):
+    def local_blend(self, frames, exposure_weights=None):
         """分块融合，减少接缝.
 
         将图像分成小块，每块根据局部统计选择权重。
@@ -95,6 +95,7 @@ class HDRFusion:
         """
         H, W, C = frames[0].shape
         merged = np.zeros_like(frames[0])
+        exposure_weights = exposure_weights or [1.0 / len(frames)] * len(frames)
 
         # 分成 4x4 块
         block_h, block_w = H // 4, W // 4
@@ -118,7 +119,7 @@ class HDRFusion:
                         w = 1.5  # 欠曝帧在暗区更好
                     elif stat["brightness"] > 0.7:
                         w = 0.5  # 过曝帧在亮区差
-                    block_weights.append(w)
+                    block_weights.append(w * exposure_weights[len(block_weights)])
 
                 # 归一化权重
                 total = sum(block_weights)
@@ -161,5 +162,5 @@ class HDRFusion:
         weights = [w / total for w in weights]
 
         # 使用分块融合减少接缝
-        merged = self.local_blend(frames)
+        merged = self.local_blend(frames, weights)
         return np.clip(merged, 0, 1)
