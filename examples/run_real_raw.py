@@ -184,6 +184,8 @@ def load_raw(path):
 def run_numpy_pipeline(raw_image, pattern, black_level, white_level, bit_depth, r_gain, b_gain, dg_gain, pixel_aspect=1.0, ccm_numpy=None):
     from isp.pipeline import ISPipeline
 
+    sharpen_enabled = not (pixel_aspect is not None and abs(pixel_aspect - 1.0) > 0.01)
+
     config = {
         "isp": {
             "bit_depth": bit_depth,
@@ -196,15 +198,15 @@ def run_numpy_pipeline(raw_image, pattern, black_level, white_level, bit_depth, 
             "dpc": {"threshold": max(50, int((white_level - black_level) * 0.05)), "enabled": True},
             "lsc": {"enabled": True},
             "raw_awb": {"gain": [1.0, 1.0, 1.0], "mode": "fixed", "strength": 1.0, "enabled": True},
-            "rawnr": {"algo": "nlm", "h": 8, "iso": 200, "bayer_aware": True, "pattern": pattern, "enabled": True},
+            "rawnr": {"algo": "nlm", "h": 3, "iso": 200, "bayer_aware": True, "pattern": pattern, "enabled": False},
             "demosaic": {"algo": "edge_aware", "enabled": True},
             "false_color": {"strength": 0.8, "edge_threshold": 0.03, "enabled": True},
             "awb": {"gain": [r_gain, 1.0, b_gain], "enabled": True},
             "ccm": {"matrix": ccm_numpy if ccm_numpy is not None else CCM_D65, "enabled": True},
             "dg": {"gain": dg_gain, "mode": "fixed", "enabled": True},
             "gamma": {"value": 2.2, "enabled": True},
-            "chroma_denoise": {"d": 7, "sigma_color": 10, "sigma_space": 10, "enabled": True},
-            "sharpen": {"algo": "usm", "strength": 0.5, "iso": 200, "noise_adaptive": True, "enabled": True},
+            "chroma_denoise": {"d": 7, "sigma_color": 5, "sigma_space": 5, "enabled": True},
+            "sharpen": {"algo": "usm", "strength": 0.5, "iso": 200, "noise_adaptive": True, "enabled": sharpen_enabled},
             "tone_mapping": {"algo": "global", "target_brightness": 0.45, "enabled": True},
         },
     }
@@ -215,10 +217,13 @@ def run_numpy_pipeline(raw_image, pattern, black_level, white_level, bit_depth, 
     rgb = pipeline.run_with_3a(raw_image, pattern=pattern)
     elapsed = time.perf_counter() - start
 
-    if pixel_aspect is not None and abs(pixel_aspect - 1.0) > 0.01:
+    needs_upsample = pixel_aspect is not None and abs(pixel_aspect - 1.0) > 0.01
+    if needs_upsample:
         h, w = rgb.shape[:2]
         new_h = round(h / pixel_aspect)
-        rgb = cv2.resize(rgb, (w, new_h), interpolation=cv2.INTER_LINEAR)
+        rgb = cv2.resize(rgb, (w, new_h), interpolation=cv2.INTER_LANCZOS4)
+        blurred = cv2.GaussianBlur(rgb, (0, 0), 0.8)
+        rgb = np.clip(rgb + 1.5 * (rgb - blurred), 0, 1)
 
     sat = compute_saturation_boost(rgb)
     rgb = apply_saturation_boost(rgb, sat)
@@ -273,10 +278,13 @@ def run_torch_pipeline(raw_image, pattern, black_level, white_level, bit_depth, 
 
     rgb = y.squeeze(0).permute(1, 2, 0).numpy()
 
-    if pixel_aspect is not None and abs(pixel_aspect - 1.0) > 0.01:
+    needs_upsample = pixel_aspect is not None and abs(pixel_aspect - 1.0) > 0.01
+    if needs_upsample:
         h, w = rgb.shape[:2]
         new_h = round(h / pixel_aspect)
-        rgb = cv2.resize(rgb, (w, new_h), interpolation=cv2.INTER_LINEAR)
+        rgb = cv2.resize(rgb, (w, new_h), interpolation=cv2.INTER_LANCZOS4)
+        blurred = cv2.GaussianBlur(rgb, (0, 0), 0.8)
+        rgb = np.clip(rgb + 1.5 * (rgb - blurred), 0, 1)
 
     sat = compute_saturation_boost(rgb)
     rgb = apply_saturation_boost(rgb, sat)
