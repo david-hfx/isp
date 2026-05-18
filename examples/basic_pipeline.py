@@ -1,10 +1,8 @@
 """Basic ISP pipeline example."""
 
-import sys
-sys.path.insert(0, '/Users/xuhongfei/Code/isp')
+import argparse
 
 import numpy as np
-import yaml
 
 from isp.pipeline import ISPipeline
 
@@ -19,6 +17,11 @@ def generate_test_raw(H=1080, W=1920, bit_depth=10, pattern="RGGB"):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--height", type=int, default=1080)
+    parser.add_argument("--width", type=int, default=1920)
+    args = parser.parse_args()
+
     print("=== Basic ISP Pipeline Demo ===")
 
     pipeline = ISPipeline.from_yaml("configs/default.yaml")
@@ -26,14 +29,14 @@ def main():
     print(f"Bit depth: {pipeline.cfg.get('isp', {}).get('bit_depth')}")
     print(f"Bayer pattern: {pipeline.cfg.get('isp', {}).get('bayer_pattern')}")
 
-    raw = generate_test_raw()
+    raw = generate_test_raw(args.height, args.width)
     print(f"\nInput RAW shape: {raw.shape}, dtype: {raw.dtype}")
 
     rgb = pipeline.run(raw)
     print(f"Output RGB shape: {rgb.shape}, dtype: {rgb.dtype}")
     print(f"Output range: [{rgb.min():.3f}, {rgb.max():.3f}]")
 
-    assert rgb.shape == (1080, 1920, 3), "Shape mismatch"
+    assert rgb.shape == (args.height, args.width, 3), "Shape mismatch"
     assert not np.isnan(rgb).any(), "NaN detected"
     assert 0 <= rgb.min() and rgb.max() <= 1, "Range out of [0,1]"
 

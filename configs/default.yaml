@@ -108,8 +108,8 @@ modules:
     bit_depth: 8
 
 power:
-  alpha: 1e-6
-  beta: 1e-9
+  alpha: 1.0e-6
+  beta: 1.0e-9
 
 thermal:
   T_ambient: 25.0

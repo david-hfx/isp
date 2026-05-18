@@ -1,4 +1,5 @@
 import pytest
+import numpy as np
 
 torch = pytest.importorskip("torch")
 
@@ -8,6 +9,7 @@ from isp.pipeline_torch import (
     TorchGamma, TorchChromaDenoise, TorchSharpen, TorchToneMapping,
     TorchISP,
 )
+from isp.pipeline import ISPipeline
 
 
 def _raw_tensor(H=100, W=100, bit_depth=10):
@@ -59,6 +61,14 @@ class TestTorchDPC:
         x = _raw_tensor(100, 100)
         y = dpc(x)
         assert y.shape == x.shape
+
+    def test_even_neighbor_median_matches_numpy_policy(self):
+        dpc = TorchDPC(threshold=0)
+        x = torch.full((1, 1, 5, 5), 10.0)
+        x[0, 0, 2, 2] = 100.0
+        x[0, 0, 0, 0] = 0.0
+        y = dpc(x)
+        assert y[0, 0, 2, 2] == torch.tensor(10.0)
 
 
 class TestTorchLSC:
@@ -132,6 +142,12 @@ class TestTorchDemosaic:
         x = _raw_tensor(100, 100)
         y = dm(x)
         assert not torch.isnan(y).any()
+
+    def test_white_level_not_frame_max_controls_normalization(self):
+        dm = TorchDemosaic(pattern="RGGB", bit_depth=12, white_level=4095)
+        x = torch.full((1, 1, 8, 8), 1024.0)
+        y = dm(x)
+        assert torch.allclose(y.mean(), torch.tensor(1024.0 / 4095.0), atol=1e-4)
 
 
 class TestTorchFalseColor:
@@ -325,3 +341,50 @@ class TestTorchISP:
         with torch.no_grad():
             y = model(x)
         assert y.shape == (1, 3, 100, 100)
+
+    def test_enabled_false_is_honored(self):
+        config = {
+            "isp": {"bit_depth": 10, "bayer_pattern": "RGGB", "white_level": 1023},
+            "modules": {
+                "rawnr": {"enabled": False},
+                "false_color": {"enabled": False},
+                "chroma_denoise": {"enabled": False},
+                "sharpen": {"enabled": False},
+            }
+        }
+        model = TorchISP(config=config)
+        assert not model._is_module_enabled("rawnr")
+
+    def test_parity_mode_disables_approximate_modules(self):
+        model = TorchISP(config={"torch": {"parity_mode": True}})
+        for name in ["rawnr", "false_color", "chroma_denoise", "sharpen"]:
+            assert not model._is_module_enabled(name)
+
+    def test_parity_subset_matches_numpy_pipeline(self):
+        config = {
+            "isp": {"bit_depth": 10, "bayer_pattern": "RGGB", "white_level": 1023},
+            "torch": {"parity_mode": True},
+            "modules": {
+                "blc": {"black_level": 64},
+                "demosaic": {"algo": "bilinear"},
+                "awb": {"gain": [1.2, 1.0, 0.9]},
+                "ccm": {"matrix": [[1.05, 0, 0], [0, 1.0, 0], [0, 0, 0.95]]},
+                "dg": {"gain": 1.1},
+                "gamma": {"value": 2.2},
+                "tone_mapping": {"target_brightness": 0.45},
+                "dpc": {"enabled": False},
+                "lsc": {"enabled": False},
+                "raw_awb": {"enabled": False},
+                "rawnr": {"enabled": False},
+                "false_color": {"enabled": False},
+                "chroma_denoise": {"enabled": False},
+                "sharpen": {"enabled": False},
+            },
+        }
+        raw_np = torch.arange(64, dtype=torch.float32).reshape(8, 8).numpy().astype("uint16") + 128
+        np_out = ISPipeline(config).run_be(raw_np)
+        torch_model = TorchISP(config=config)
+        torch_in = torch.from_numpy(raw_np.astype("float32")).unsqueeze(0).unsqueeze(0)
+        with torch.no_grad():
+            torch_out = torch_model(torch_in).squeeze(0).permute(1, 2, 0).numpy()
+        assert np.mean((np_out - torch_out) ** 2) < 1e-4
