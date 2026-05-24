@@ -8,7 +8,7 @@
 RAW (Bayer) -> FE -> BE -> PE -> Output
 ```
 
-当前重点是保持 NumPy/OpenCV CPU 主路径稳定、Torch 后端可选、真实 RAW 示例可运行，并让功耗/带宽/热模型与 pipeline trace 绑定。
+当前重点是保持 NumPy/OpenCV CPU 主路径稳定、Torch 后端可选、真实 RAW 示例可运行，并让功耗/带宽/热模型与 pipeline trace 绑定。资源模型使用帧级账本：模块只记录 ops/bytes/power 估算，每个输出帧结束后只推进一次 thermal step。
 
 ## 目录职责
 
@@ -73,6 +73,7 @@ Torch 相关测试必须使用 `.venv/bin/python`，不要假设系统 Python �
 - 不把 rawpy reference 当作严格逐像素 ground truth；它是视觉参考。NumPy/Torch parity 才是严格对齐目标。
 - 新增配置字段时同步更新 `src/isp/core/config.py` 校验、README 和相关 docs。
 - 性能优化优先 NumPy/OpenCV CPU 路径，避免默认引入新的重依赖。
+- 修改 models 时保持单位清晰：带宽以 `bytes_per_frame` 为主，`bandwidth_mb_s` 由 FPS 派生；热模型按输出帧推进，不在每个模块后推进。
 
 ## 验收标准
 

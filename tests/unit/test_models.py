@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from isp.models.bandwidth import BandwidthModel
+from isp.models.catalog import MODULE_COSTS
 from isp.models.power import PowerModel
 from isp.models.thermal import ThermalModel
 
@@ -43,6 +44,13 @@ def test_bandwidth_model_total():
     assert total > 0
 
 
+def test_bandwidth_model_mb_s():
+    bw = BandwidthModel(bit_depth=10)
+    bytes_per_frame = bw.add("blc", 10, 10, passes=2)
+    assert bytes_per_frame == 400
+    assert bw.bandwidth_mb_s(bytes_per_frame, fps=30) == pytest.approx(0.012)
+
+
 def test_power_model():
     """测试功耗模型计算.
 
@@ -62,6 +70,24 @@ def test_power_model_total():
     power.calc_power("demosaic", 1080, 1920, 1024)
     power.calc_power("denoise", 1080, 1920, 1024)
     assert power.total_power() > 0
+
+
+def test_power_model_fps_scales_power_not_frame_energy():
+    power = PowerModel(energy_per_op_nj=1.0, energy_per_byte_nj=1.0, static_power_mw=0.0)
+    est_30 = power.estimate("demosaic", ops_per_frame=1_000_000, bytes_per_frame=1_000_000, fps=30)
+    est_60 = power.estimate("demosaic", ops_per_frame=1_000_000, bytes_per_frame=1_000_000, fps=60)
+
+    assert est_60.avg_power_mw == pytest.approx(est_30.avg_power_mw * 2)
+    assert est_60.energy_mj == pytest.approx(est_30.energy_mj)
+
+
+def test_module_catalog_covers_pipeline_modules():
+    expected = {
+        "blc", "dpc", "lsc", "raw_awb", "rawnr", "demosaic", "false_color",
+        "awb", "ccm", "dg", "gamma", "chroma_denoise", "sharpen",
+        "tone_mapping", "yuv_denoise", "hdr", "mfnrc", "scale", "output",
+    }
+    assert expected.issubset(MODULE_COSTS.keys())
 
 
 def test_thermal_model_step():
@@ -102,6 +128,20 @@ def test_thermal_dvfs():
         thermal.step(1500.0, 1.0)
     dvfs = thermal.get_dvfs_target()
     assert dvfs == "low_power"
+
+
+def test_thermal_idle_cooling_and_hysteresis():
+    thermal = ThermalModel(T_ambient=25.0, Rth=10.0, tau=10.0, T_high=30.0, T_low=28.0)
+    for _ in range(20):
+        thermal.step(2000.0, 1.0)
+    assert thermal.get_dvfs_target() == "low_power"
+    hot = thermal.get_temperature()
+
+    for _ in range(40):
+        thermal.step_idle(1.0)
+
+    assert thermal.get_temperature() < hot
+    assert thermal.get_dvfs_target() == "performance"
 
 
 def test_thermal_reset():

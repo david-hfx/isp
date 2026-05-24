@@ -48,6 +48,7 @@ def test_canonical_import_paths():
     from isp.backends.torch_pipeline import TorchISP
     from isp.backends.parity import build_real_raw_config
     from isp.io.raw_loader import RawMetadata
+    from isp.models import ResourceEstimate
     from isp.operators.raw import BLC, RAWNR, Demosaic
     from isp.operators.stats import A3AStat
     from isp.operators.color import AWB, CCM, GammaCorrection, ToneMapping
@@ -59,6 +60,7 @@ def test_canonical_import_paths():
     assert TorchISP.__name__ == "TorchISP"
     assert build_real_raw_config is not None
     assert RawMetadata.__name__ == "RawMetadata"
+    assert ResourceEstimate.__name__ == "ResourceEstimate"
     assert all(cls is not None for cls in [
         BLC, RAWNR, Demosaic, A3AStat, AWB, CCM, GammaCorrection, ToneMapping,
         Sharpen, HDRFusion, MFNRC, Scale, Output, YUVDenoise,
@@ -78,10 +80,28 @@ def test_basic_pipeline_example_smoke():
     assert "Pipeline test PASSED" in result.stdout
 
 
+def test_basic_pipeline_show_trace_smoke():
+    result = run_example("examples/basic_pipeline.py", "--height", "32", "--width", "32", "--show-trace")
+    assert "Module Trace" in result.stdout
+    assert "Frame Resource Summary" in result.stdout
+
+
 def test_benchmark_pipeline_example_smoke():
     result = run_example("examples/benchmark_pipeline.py", "--scene", "preview", "--resolution", "720p", "--iterations", "1")
     assert "scene: preview" in result.stdout
     assert "p50_ms:" in result.stdout
+
+
+def test_thermal_profile_example_smoke():
+    result = run_example("examples/thermal_profile.py")
+    assert "Thermal Profile Demo" in result.stdout
+    assert "Mitigation:" in result.stdout
+
+
+def test_scene_simulation_example_smoke():
+    result = run_example("examples/scene_simulation.py")
+    assert "Thermal Mitigation Cheatsheet" in result.stdout
+    assert "night" in result.stdout
 
 
 def test_compare_metrics_example_smoke(tmp_path):

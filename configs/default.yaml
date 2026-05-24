@@ -1,19 +1,28 @@
 isp:
+  # resolution 使用 [width, height]。像素数越多，每帧 ops/bytes 越高。
   resolution: [1920, 1080]
+  # fps 越高，每秒处理的帧越多；单帧能量不变，但平均功耗会上升。
   fps: 30
+  # 真实 sensor 常见 10/12/14 bit。不要用 8bit 理解 RAW，否则会低估数据量。
   bit_depth: 10
+  # Bayer pattern 决定 R/G/B 像素在 RAW 二维阵列中的排列。
   bayer_pattern: RGGB
+  # white_level 是当前 bit depth 下的有效白场上限，用于归一化。
   white_level: 1023
 
 profiles:
+  # preview 追求实时，通常牺牲部分画质换低延迟和低功耗。
   preview:
     pe_modules: [scale, output]
     output_format: yuv420_nv12
+  # night 高 ISO 噪声更多，RAWNR/MFNRC 会更重，也更容易热。
   night:
     modules: [blc, dpc, lsc, raw_awb, rawnr, demosaic, awb, ccm, dg, gamma, chroma_denoise, sharpen, tone_mapping]
     pe_modules: [mfnrc, output]
+  # hdr 需要多帧融合，短时间计算和带宽压力更高。
   hdr:
     pe_modules: [hdr, tone_mapping, output]
+  # video 是持续负载，温度会随时间累积。
   video:
     pe_modules: [yuv_denoise, scale, output]
 
@@ -108,15 +117,29 @@ modules:
     bit_depth: 8
 
 power:
+  # 教学用能量系数：每次运算/每字节访问消耗多少 nJ。
+  # 它们用于比较模块相对成本，不代表真实芯片校准数据。
+  energy_per_op_nj: 0.02
+  energy_per_byte_nj: 0.01
+  # static_power_mw 是每帧运行时的基础功耗，用于帧级平均功耗估算。
+  static_power_mw: 50.0
+  # Legacy coefficients kept for backward compatibility.
   alpha: 1.0e-6
   beta: 1.0e-9
 
 thermal:
+  # 简化 RC 热模型参数：环境温度、热阻、热时间常数。
   T_ambient: 25.0
   Rth: 10.0
   tau: 60.0
+  # T_threshold 是旧字段；新逻辑优先使用 T_high/T_low hysteresis。
   T_threshold: 45.0
+  # 超过 T_high 进入 low_power；低于 T_low 才恢复 performance，避免来回抖动。
+  T_high: 45.0
+  T_low: 43.0
 
 thermal_policy:
+  # enabled=true 时，高温 low_power 状态会跳过 disable_modules 中的模块。
   enabled: true
+  # 默认优先牺牲高成本画质增强模块，保留基本成像链路。
   disable_modules: [rawnr, mfnrc, sharpen, tone_mapping]

@@ -108,8 +108,59 @@ def test_pipeline_full_pe_output_and_trace():
     assert stats["module_count"] > 0
     assert stats["total_elapsed_ms"] > 0
     assert stats["total_bandwidth_bytes"] > 0
+    assert stats["frame_power_mw_avg"] > 0
+    assert stats["frame_energy_mj"] > 0
+    assert stats["bandwidth_mb_s"] > 0
     assert stats["temperature_c"] >= 25.0
     assert any(event["name"] == "output" for event in stats["trace"])
+
+
+def test_pipeline_advances_thermal_once_per_run():
+    config = {
+        "isp": {"bit_depth": 10, "white_level": 1023, "bayer_pattern": "RGGB", "fps": 30},
+        "modules": {"rawnr": {"enabled": False}, "output": {"format": "rgb888"}},
+        "thermal_policy": {"enabled": False},
+    }
+    pipeline = ISPipeline(config)
+    raw = generate_small_raw()
+    pipeline.run(raw, pe_modules=["output"])
+    assert len(pipeline.thermal_model.get_history()) == 1
+
+
+def test_pipeline_frame_stats_match_trace_resources():
+    config = {
+        "isp": {"bit_depth": 10, "white_level": 1023, "bayer_pattern": "RGGB", "fps": 30},
+        "modules": {"rawnr": {"enabled": False}, "output": {"format": "rgb888"}},
+        "thermal_policy": {"enabled": False},
+    }
+    pipeline = ISPipeline(config)
+    raw = generate_small_raw()
+    pipeline.run(raw, pe_modules=["output"])
+    stats = pipeline.stats()
+
+    assert stats["frame_ops"] == sum(event["ops_per_frame"] for event in stats["trace"])
+    assert stats["frame_bandwidth_bytes"] == sum(event["bytes_per_frame"] for event in stats["trace"])
+
+
+def test_pipeline_power_drops_when_expensive_modules_disabled():
+    base_config = {
+        "isp": {"bit_depth": 10, "white_level": 1023, "bayer_pattern": "RGGB", "fps": 30},
+        "modules": {"rawnr": {"enabled": True, "algo": "bilateral"}, "sharpen": {"enabled": True}},
+        "thermal_policy": {"enabled": False},
+    }
+    low_power_config = {
+        "isp": base_config["isp"],
+        "modules": {"rawnr": {"enabled": False}, "sharpen": {"enabled": False}},
+        "thermal_policy": {"enabled": False},
+    }
+    raw = generate_small_raw()
+    high = ISPipeline(base_config)
+    low = ISPipeline(low_power_config)
+
+    high.run(raw)
+    low.run(raw)
+
+    assert low.stats()["frame_power_mw_avg"] < high.stats()["frame_power_mw_avg"]
 
 
 def test_pipeline_hdr_multiframe_output():
@@ -128,6 +179,7 @@ def test_pipeline_hdr_multiframe_output():
     assert result["format"] == "rgb888"
     assert result["rgb"].shape == (64, 64, 3)
     assert any(event["name"] == "hdr" for event in pipeline.stats()["trace"])
+    assert len(pipeline.thermal_model.get_history()) == 1
 
 
 def test_pipeline_thermal_policy_skips_hot_modules():

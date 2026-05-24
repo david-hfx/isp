@@ -1,92 +1,58 @@
-"""带宽模型（Bandwidth Model）- 统计每个模块的数据传输量.
+"""Bandwidth accounting for ISP modules.
 
-功能说明：
-- ISP 处理过程中，每个模块都需要读写图像数据
-- 带宽（Bandwidth）指每秒读写的数据量（bytes/s）
-- 这是评估 ISP 功耗和性能的重要指标
+初学者常把“算法复杂度”只理解为计算量，其实图像 pipeline 还非常依赖内存访问：
+一张 4K 图像即使只读写一次，也会搬运大量 bytes。
 
-公式：
-带宽 = 帧大小 × 每像素字节数 × 内存读写次数
-
-其中：
-- 帧大小 = H × W（图像分辨率）
-- 每像素字节数 = bit_depth / 8（10bit 约 2 字节）
-- 内存读写次数：每个模块可能需要多次读写（如降噪模块可能读写多次）
-
-用途：
-- 用于功耗计算
-- 用于评估 ISP vs NPU offload 的数据搬运开销
-- 用于识别带宽瓶颈模块
+本模型的主单位是 `bytes_per_frame`。如果要看每秒带宽，再用 FPS 推导：
+`bandwidth_mb_s = bytes_per_frame * fps / 1e6`。
 """
-
-import numpy as np
 
 
 class BandwidthModel:
-    """带宽统计模型.
+    """Track per-module memory traffic in bytes per frame."""
 
-    记录 ISP 流水线中每个模块的数据传输量。
-
-    Attributes:
-        bit_depth: 位深度，影响每像素字节数计算
-        bytes_per_pixel: 每像素字节数
-        stats: 字典，存储每个模块的带宽统计
-    """
-
-    # 位深度到每像素字节数的映射（简化，实际可能有细微差别）
-    BYTES_PER_PIXEL = {10: 2, 12: 2, 14: 2}
+    BYTES_PER_PIXEL = {8: 1, 10: 2, 12: 2, 14: 2, 16: 2}
 
     def __init__(self, bit_depth=10):
-        """初始化带宽模型.
-
-        Args:
-            bit_depth: 位深度，默认 10
-        """
         self.bit_depth = bit_depth
         self.bytes_per_pixel = self.BYTES_PER_PIXEL.get(bit_depth, 2)
-        self.stats = {}  # 模块名 -> 带宽（bytes/帧）
-
-    def add(self, module, H, W, passes=1):
-        """记录模块的带宽使用.
-
-        Args:
-            module: 模块名称（字符串）
-            H: 图像高度（像素）
-            W: 图像宽度（像素）
-            passes: 内存读写次数（默认 1）
-                  - 某些模块可能需要多次读写，如降噪可能读写多次
-
-        Returns:
-            该模块的带宽（bytes/帧）
-
-        计算公式：
-            帧大小 = H × W
-            单帧带宽 = 帧大小 × 每像素字节数 × passes
-        """
-        frame_size = H * W
-        # 计算当前模块的带宽
-        bw = frame_size * self.bytes_per_pixel * passes
-        self.stats[module] = self.stats.get(module, 0) + bw
-        return bw
-
-    def total(self):
-        """计算总带宽.
-
-        Returns:
-            所有模块带宽之和（bytes/帧）
-        """
-        return sum(self.stats.values())
-
-    def reset(self):
-        """重置统计，清空所有模块的带宽记录."""
         self.stats = {}
 
-    def report(self):
-        """生成带宽报告.
+    def add(self, module, H, W, passes=1):
+        """Record estimated traffic for an image-sized module.
 
-        Returns:
-            格式化的字符串，包含每个模块的带宽和总带宽
+        This method is kept for compatibility with older callers.
+        `passes` 可以理解为读写次数；降噪/多帧类模块通常 passes 更高。
         """
-        lines = [f"{m}: {b:,} bytes ({b/1024:.1f} KB)" for m, b in self.stats.items()]
-        lines.append(f"TOTAL: {self.total():,} bytes ({self.total()/1024:.1f} KB)")
+        bytes_per_frame = int(H * W * self.bytes_per_pixel * passes)
+        return self.add_bytes(module, bytes_per_frame)
+
+    def add_bytes(self, module, bytes_per_frame):
+        bytes_per_frame = int(max(bytes_per_frame, 0))
+        self.stats[module] = self.stats.get(module, 0) + bytes_per_frame
+        return bytes_per_frame
+
+    def bandwidth_mb_s(self, bytes_per_frame=None, fps=30):
+        if bytes_per_frame is None:
+            bytes_per_frame = self.total()
+        return float(bytes_per_frame) * float(fps) / 1_000_000.0
+
+    def total(self):
+        return int(sum(self.stats.values()))
+
+    def reset(self):
+        self.stats = {}
+
+    def report(self, fps=None):
+        lines = []
+        for module, bytes_per_frame in self.stats.items():
+            line = f"{module}: {bytes_per_frame:,} bytes/frame ({bytes_per_frame/1024:.1f} KB/frame)"
+            if fps is not None:
+                line += f", {self.bandwidth_mb_s(bytes_per_frame, fps):.2f} MB/s"
+            lines.append(line)
+        total = self.total()
+        total_line = f"TOTAL: {total:,} bytes/frame ({total/1024:.1f} KB/frame)"
+        if fps is not None:
+            total_line += f", {self.bandwidth_mb_s(total, fps):.2f} MB/s"
+        lines.append(total_line)
         return "\n".join(lines)

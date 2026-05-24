@@ -6,6 +6,7 @@ import yaml
 
 from ..models.bandwidth import BandwidthModel
 from ..models.power import PowerModel
+from ..models.resource import ResourceEstimate
 from ..models.thermal import ThermalModel
 from ..operators import (
     BLC, DPC, LSC, RAWAWB, A3AStat,
@@ -22,6 +23,16 @@ from .trace import TraceEvent
 
 
 class ISPipeline:
+    """NumPy/OpenCV ISP pipeline runtime.
+
+    初学者可以把这个类理解成“ISP 调度器”：
+    - 它不直接实现每个画质算法；算法在 `operators/` 里。
+    - 它负责按 FE -> BE -> PE 的顺序调用模块。
+    - 它在每个模块后记录 trace，帮助观察 shape/range/资源成本。
+    - 它在一帧结束后汇总资源账本，并推进一次热模型。
+
+    真实芯片中，ISP 是硬件流水线；这里用 Python 模拟数据流和取舍关系。
+    """
 
     MODULE_ORDER = MODULE_ORDER
     PE_ORDER = PE_ORDER
@@ -37,6 +48,8 @@ class ISPipeline:
         self._pe_modules = {}
         self.trace = []
         self.last_stats = {}
+        self.last_frame_resource = ResourceEstimate()
+        self._frame_start_index = 0
 
         isp = self.cfg.get("isp", {})
         power_cfg = self.cfg.get("power", {})
@@ -47,12 +60,17 @@ class ISPipeline:
         self.power_model = PowerModel(
             alpha=power_cfg.get("alpha", 1e-6),
             beta=power_cfg.get("beta", 1e-9),
+            energy_per_op_nj=power_cfg.get("energy_per_op_nj"),
+            energy_per_byte_nj=power_cfg.get("energy_per_byte_nj"),
+            static_power_mw=power_cfg.get("static_power_mw", 50.0),
         )
         self.thermal_model = ThermalModel(
             T_ambient=thermal_cfg.get("T_ambient", 25.0),
             Rth=thermal_cfg.get("Rth", 10.0),
             tau=thermal_cfg.get("tau", 60.0),
             T_threshold=thermal_cfg.get("T_threshold", 45.0),
+            T_high=thermal_cfg.get("T_high"),
+            T_low=thermal_cfg.get("T_low"),
         )
 
         self._build_modules()
@@ -176,6 +194,12 @@ class ISPipeline:
         return self.cfg.get("thermal_policy", {"enabled": False})
 
     def _should_skip_for_thermal(self, name):
+        """Return whether a module should be skipped by thermal policy.
+
+        这里体现热管理的核心思想：高温时不一定整条 pipeline 停掉，
+        而是优先关闭高成本、可降级的画质模块。例如 RAWNR 关掉会更吵，
+        sharpen 关掉会更软，但图像仍然能输出。
+        """
         policy = self._thermal_policy()
         if not policy.get("enabled", False):
             return False
@@ -223,9 +247,19 @@ class ISPipeline:
         return int(value.nbytes)
 
     def _estimate_ops(self, name, value):
+        """Estimate per-frame operations for a module.
+
+        这是教学估算，不是芯片级 cycle 统计。它的用途是比较模块相对成本：
+        demosaic/sharpen/NR 通常比 BLC/AWB 这类简单逐像素操作更重。
+        """
         return self._pixel_count(value) * self.MODULE_OPS_PER_PIXEL.get(name, 0)
 
     def _estimate_bandwidth(self, name, before, after):
+        """Estimate bytes touched by a module for one output frame.
+
+        带宽常常比计算更容易被初学者忽略。图像算法不是只“算一下”：
+        每个模块都要从内存读图、写结果，有些算法还要多次访问邻域或帧缓存。
+        """
         base = self._byte_count(before) + self._byte_count(after)
         if base == 0 and self._pixel_count(after) > 0:
             base = self._pixel_count(after) * self.bandwidth_model.bytes_per_pixel
@@ -246,6 +280,12 @@ class ISPipeline:
             callback(event)
 
     def _run_module(self, name, stage, value, module, callback=None, **kwargs):
+        """Run one ISP module and append a TraceEvent.
+
+        注意：这里不会推进热模型。模块级 trace 只记录“这一模块估计用了多少
+        ops/bytes/power”。真正的温度变化在 `_finalize_frame_resources()` 中
+        按输出帧统一推进一次，这样更接近“平均功耗驱动温升”的物理直觉。
+        """
         in_shape, in_dtype, in_range = self._array_info(value)
 
         if self._should_skip_for_thermal(name):
@@ -269,15 +309,29 @@ class ISPipeline:
         out_shape, out_dtype, out_range = self._array_info(out)
         ops = self._estimate_ops(name, value)
         bandwidth = self._estimate_bandwidth(name, value, out)
-        power_mw = self.power_model.calc_power(name, *(self._hw_for_power(value, out)), bandwidth)
-        temperature = self.thermal_model.step(power_mw, 1.0 / self.fps)
+        self.bandwidth_model.add_bytes(name, bandwidth)
+        resource = self.power_model.estimate(
+            name,
+            ops_per_frame=ops,
+            bytes_per_frame=bandwidth,
+            fps=self.fps,
+            include_static=False,
+        )
         event = TraceEvent(
             name=name, stage=stage, elapsed_ms=elapsed_ms,
             input_shape=in_shape, output_shape=out_shape,
             input_dtype=str(in_dtype), output_dtype=str(out_dtype),
             input_range=in_range, output_range=out_range,
-            ops=ops, bandwidth_bytes=bandwidth, power_mw=power_mw,
-            temperature_c=temperature, dvfs=self.thermal_model.get_dvfs_target(),
+            ops=ops, bandwidth_bytes=bandwidth, power_mw=resource.avg_power_mw,
+            temperature_c=self.thermal_model.get_temperature(), dvfs=self.thermal_model.get_dvfs_target(),
+            ops_per_frame=resource.ops_per_frame,
+            bytes_per_frame=resource.bytes_per_frame,
+            bandwidth_mb_s=resource.bandwidth_mb_s,
+            compute_power_mw=resource.compute_power_mw,
+            memory_power_mw=resource.memory_power_mw,
+            static_power_mw=resource.static_power_mw,
+            avg_power_mw=resource.avg_power_mw,
+            energy_mj=resource.energy_mj,
         )
         self._record_event(event, callback)
         return out
@@ -319,6 +373,8 @@ class ISPipeline:
     def reset_trace(self):
         self.trace = []
         self.last_stats = {}
+        self.last_frame_resource = ResourceEstimate()
+        self._frame_start_index = 0
         self.bandwidth_model.reset()
         self.power_model.reset()
 
@@ -326,16 +382,53 @@ class ISPipeline:
         return [event.to_dict() for event in self.trace]
 
     def stats(self):
+        frame_resource = self.last_frame_resource
+        if frame_resource.ops_per_frame == 0 and frame_resource.bytes_per_frame == 0 and self.trace:
+            frame_resource = ResourceEstimate(
+                ops_per_frame=sum(e.ops_per_frame or e.ops for e in self.trace),
+                bytes_per_frame=sum(e.bytes_per_frame or e.bandwidth_bytes for e in self.trace),
+                bandwidth_mb_s=self.bandwidth_model.bandwidth_mb_s(
+                    sum(e.bytes_per_frame or e.bandwidth_bytes for e in self.trace), self.fps
+                ),
+                avg_power_mw=sum(e.avg_power_mw or e.power_mw for e in self.trace),
+                energy_mj=sum(e.energy_mj for e in self.trace),
+            )
         return {
             "module_count": len(self.trace),
             "total_elapsed_ms": sum(e.elapsed_ms for e in self.trace),
-            "total_ops": sum(e.ops for e in self.trace),
-            "total_bandwidth_bytes": sum(e.bandwidth_bytes for e in self.trace),
-            "total_power_mw": self.power_model.total_power(),
+            "total_ops": frame_resource.ops_per_frame,
+            "total_bandwidth_bytes": frame_resource.bytes_per_frame,
+            "total_power_mw": frame_resource.avg_power_mw,
+            "frame_ops": frame_resource.ops_per_frame,
+            "frame_bandwidth_bytes": frame_resource.bytes_per_frame,
+            "bandwidth_mb_s": frame_resource.bandwidth_mb_s,
+            "frame_power_mw_avg": frame_resource.avg_power_mw,
+            "frame_energy_mj": frame_resource.energy_mj,
+            "compute_power_mw": frame_resource.compute_power_mw,
+            "memory_power_mw": frame_resource.memory_power_mw,
+            "static_power_mw": frame_resource.static_power_mw,
             "temperature_c": self.thermal_model.get_temperature(),
             "dvfs": self.thermal_model.get_dvfs_target(),
             "trace": self.trace_report(),
         }
+
+    def _finalize_frame_resources(self):
+        """Aggregate module costs and advance thermal state once per output frame.
+
+        温度不是每个模块单独跳一下，而是这一帧的平均功耗在一个帧周期内持续
+        作用的结果。HDR 多帧会累计更多 ops/bytes，但仍然对应一个输出帧周期。
+        """
+        frame_events = self.trace[self._frame_start_index:]
+        ops = sum(event.ops_per_frame or event.ops for event in frame_events)
+        bytes_per_frame = sum(event.bytes_per_frame or event.bandwidth_bytes for event in frame_events)
+        self.last_frame_resource = self.power_model.estimate_frame(
+            ops_per_frame=ops,
+            bytes_per_frame=bytes_per_frame,
+            fps=self.fps,
+        )
+        self.thermal_model.step(self.last_frame_resource.avg_power_mw, 1.0 / self.fps)
+        self._frame_start_index = len(self.trace)
+        return self.last_frame_resource
 
     def run_be(self, raw, enable_modules=None, callback=None, use_3a=False, pattern=None):
         x = raw.copy()
@@ -432,6 +525,7 @@ class ISPipeline:
                 scale_target=scale_target, scale_factor=scale_factor,
             )
 
+        self._finalize_frame_resources()
         self.last_stats = self.stats()
         return result
 
