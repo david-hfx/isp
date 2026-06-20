@@ -56,26 +56,8 @@ class RAWNR:
     }
 
     def __init__(self, algo="nlm", h=15, template_window=7, search_window=21, iso=100,
-                 bayer_aware=True, pattern="RGGB", preset="quality", bit_depth=10, white_level=None):
-        """初始化 RAW 域降噪模块.
-
-        Args:
-            algo: 算法类型
-                 - "bilateral": 双边滤波，速度快但效果一般
-                 - "nlm": Non-Local Means，效果好但慢
-                 - "guided": 引导滤波，平衡效果和速度
-            h: 滤波强度参数
-              - bilateral: sigmaColor 值
-              - nlm: h 值，值越大降噪越强但越模糊
-              - guided: 引导滤波正则化参数
-            template_window: NLM 模板窗口大小（奇数）
-            search_window: NLM 搜索窗口大小（奇数）
-            iso: ISO 感光度，用于噪声估计
-            bayer_aware: 是否启用 Bayer 通道感知降噪
-                 - True: 按颜色通道分别降噪，避免跨通道均衡化破坏色彩
-                 - False: 将整个 RAW 图作为单通道处理
-            pattern: Bayer 排列模式，"RGGB"/"GRBG"/"GBRG"/"BGGR"
-        """
+                 bayer_aware=True, pattern="RGGB", preset="quality", bit_depth=10, white_level=None,
+                 parity_mode=False):
         self.algo = algo
         self.h = h
         preset_cfg = self.PRESETS.get(preset, self.PRESETS["quality"])
@@ -87,6 +69,7 @@ class RAWNR:
         self.pattern = pattern
         self.bit_depth = bit_depth
         self.white_level = white_level if white_level is not None else (1 << bit_depth) - 1
+        self.parity_mode = parity_mode
 
     def noise_profile(self):
         base = self.h * self.h_scale * (self.iso / 100.0) ** 0.5
@@ -176,6 +159,36 @@ class RAWNR:
             return (denoised * raw_max).astype(np.uint16)
         return (denoised * 255).astype(np.uint8)
 
+    def _denoise_parity(self, raw):
+        """Box-filter blend denoising for NumPy/Torch parity.
+
+        Matches TorchRAWRNR.forward() exactly using uniform_filter
+        (box blur) with reflect boundary handling.
+        """
+        import scipy.ndimage as ndi
+
+        if raw.dtype == np.uint16:
+            raw_norm = raw.astype(np.float32)
+            raw_max = max(float(self.white_level), 1.0)
+            raw_f = raw_norm / raw_max
+        else:
+            raw_f = raw.astype(np.float32) / 255.0
+
+        effective_h = self.h * (self.iso / 100.0) ** 0.5
+        sigma = effective_h / 30.0
+        ksize = int(sigma * 6) | 1
+        ksize = max(ksize, 3)
+
+        filtered = ndi.uniform_filter(raw_f, size=ksize, mode="reflect")
+        blend = min(max(sigma / 10.0, 0.0), 1.0)
+        result = raw_f * (1.0 - blend) + filtered * blend
+
+        if raw.dtype == np.uint16:
+            result = np.clip(result * raw_max, 0, raw_max).astype(np.uint16)
+        else:
+            result = np.clip(result * 255.0, 0, 255).astype(np.uint8)
+        return result
+
     def _denoise_bayer_aware(self, raw):
         """Bayer-aware 降噪：按颜色通道分别处理，避免跨通道均衡化。"""
         pat = self._PATTERNS[self.pattern]
@@ -201,14 +214,8 @@ class RAWNR:
         return result
 
     def __call__(self, raw):
-        """执行 RAW 域降噪.
-
-        Args:
-            raw: RAW 图像 (H, W)，dtype 为 uint8 或 uint16
-
-        Returns:
-            降噪后的 RAW 图像，形状和 dtype 与输入相同
-        """
+        if self.parity_mode:
+            return self._denoise_parity(raw)
         if self.bayer_aware:
             return self._denoise_bayer_aware(raw)
 

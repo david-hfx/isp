@@ -17,10 +17,14 @@ def test_real_raw_config_builder_aligns_numpy_and_torch_parity():
 
     assert config["isp"]["white_level"] == 1023
     assert config["torch"]["parity_mode"] is True
-    assert config["modules"]["rawnr"]["enabled"] is False
-    assert config["modules"]["false_color"]["enabled"] is False
-    assert config["modules"]["chroma_denoise"]["enabled"] is False
-    assert config["modules"]["sharpen"]["enabled"] is False
+    assert config["modules"]["rawnr"]["enabled"] is True
+    assert config["modules"]["rawnr"]["parity_mode"] is True
+    assert config["modules"]["false_color"]["enabled"] is True
+    assert config["modules"]["false_color"]["parity_mode"] is True
+    assert config["modules"]["chroma_denoise"]["enabled"] is True
+    assert config["modules"]["chroma_denoise"]["parity_mode"] is True
+    assert config["modules"]["sharpen"]["enabled"] is True
+    assert config["modules"]["sharpen"]["parity_mode"] is True
 
 
 def test_compare_stage_images_finds_first_stage_metrics(tmp_path):

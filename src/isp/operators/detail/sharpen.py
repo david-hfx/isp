@@ -27,6 +27,33 @@ import numpy as np
 import cv2
 
 
+def _gaussian_kernel1d(ksize, sigma):
+    coords = np.arange(ksize, dtype=np.float32) - (ksize - 1) / 2.0
+    kernel = np.exp(-(coords * coords) / (2.0 * sigma * sigma))
+    return kernel / kernel.sum()
+
+
+def _gaussian_blur2d_parity(img, ksize=5, sigma=1.0):
+    """Separable Gaussian blur with reflect padding, matching Torch _gaussian_blur2d.
+
+    Uses scipy.ndimage.correlate1d for vectorized performance.
+    """
+    from scipy.ndimage import correlate1d
+
+    if ksize % 2 == 0:
+        ksize += 1
+    kernel_1d = _gaussian_kernel1d(ksize, sigma).astype(np.float32)
+
+    if len(img.shape) == 2:
+        result = correlate1d(img.astype(np.float64), kernel_1d, axis=1, mode="reflect")
+        result = correlate1d(result, kernel_1d, axis=0, mode="reflect")
+        return result.astype(np.float32)
+    else:
+        result = correlate1d(img.astype(np.float64), kernel_1d, axis=1, mode="reflect")
+        result = correlate1d(result, kernel_1d, axis=0, mode="reflect")
+        return result.astype(np.float32)
+
+
 class Sharpen:
     """图像锐化（Sharpening）.
 
@@ -37,23 +64,17 @@ class Sharpen:
         strength: 锐化强度，值越大边缘越明显
     """
 
-    def __init__(self, algo="conv", strength=1.0, iso=100, noise_adaptive=True):
-        """初始化 Sharpen 模块.
+    KERNEL = np.array([[-1, -1, -1],
+                        [-1,  9, -1],
+                        [-1, -1, -1]], dtype=np.float32)
 
-        Args:
-            algo: 锐化算法类型
-                 - "conv": 卷积锐化，快速但噪声敏感
-                 - "usm": 反锐化遮罩，效果更好
-            strength: 锐化强度，默认 1.0
-                     对于 conv：核的乘数
-                     对于 usm：边缘细节的增益
-            iso: ISO 感光度，默认 100
-            noise_adaptive: 是否启用噪声自适应，默认 True
-        """
+    def __init__(self, algo="conv", strength=1.0, iso=100, noise_adaptive=True,
+                 parity_mode=False):
         self.algo = algo
         self.strength = strength
         self.iso = iso
         self.noise_adaptive = noise_adaptive
+        self.parity_mode = parity_mode
 
     def __call__(self, img):
         effective_strength = self.strength / (1.0 + self.iso / 6400.0) if self.noise_adaptive else self.strength
@@ -65,11 +86,16 @@ class Sharpen:
             raise ValueError(f"不支持的算法: {self.algo}")
 
     def _conv(self, img, effective_strength):
-        kernel = np.array([[-1, -1, -1],
-                           [-1,  9, -1],
-                           [-1, -1, -1]], dtype=np.float32) * effective_strength
+        kernel = self.KERNEL * effective_strength
+        if self.parity_mode:
+            padded = np.pad(img, ((1, 1), (1, 1), (0, 0)), mode="reflect")
+            result = cv2.filter2D(padded, -1, kernel)[1:-1, 1:-1]
+            return np.clip(result, 0, 1)
         return np.clip(cv2.filter2D(img, -1, kernel), 0, 1)
 
     def _usm(self, img, effective_strength):
-        blurred = cv2.GaussianBlur(img, (0, 0), 1.0)
+        if self.parity_mode:
+            blurred = _gaussian_blur2d_parity(img, ksize=5, sigma=1.0)
+        else:
+            blurred = cv2.GaussianBlur(img, (0, 0), 1.0)
         return np.clip(img + effective_strength * (img - blurred), 0, 1)
