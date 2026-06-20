@@ -25,6 +25,9 @@ dev = [
     "pytest>=7.0.0",
 ]
 
+[project.scripts]
+isp = "isp.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

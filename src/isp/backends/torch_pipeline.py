@@ -401,7 +401,8 @@ class TorchSharpen(nn.Module):
         effective_strength = self.strength / (1.0 + self.iso / 6400.0) if self.noise_adaptive else self.strength
         if self.algo == "conv":
             k = self.kernel * effective_strength
-            return torch.clamp(F.conv2d(x, k.expand(3, 1, 3, 3), padding=1, groups=3), 0, 1)
+            x_pad = F.pad(x, (1, 1, 1, 1), mode="reflect")
+            return torch.clamp(F.conv2d(x_pad, k.expand(3, 1, 3, 3), groups=3), 0, 1)
         elif self.algo == "usm":
             blurred = _gaussian_blur2d(x, 5, 1.0)
             return torch.clamp(x + effective_strength * (x - blurred), 0, 1)
@@ -461,11 +462,6 @@ class TorchISP(nn.Module):
         white_level = isp.get("white_level", (1 << bit_depth) - 1)
         pattern = isp.get("bayer_pattern", "RGGB")
         self.parity_mode = bool(torch_cfg.get("parity_mode", False))
-
-        if self.parity_mode:
-            for name in ("rawnr", "false_color", "chroma_denoise", "sharpen"):
-                m.setdefault(name, {})
-                m[name].setdefault("enabled", False)
 
         self.blc = TorchBLC(m.get("blc", {}).get("black_level", 64), bit_depth)
         self.dpc = TorchDPC(m.get("dpc", {}).get("threshold", 50))

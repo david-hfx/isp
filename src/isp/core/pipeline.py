@@ -115,6 +115,7 @@ class ISPipeline:
             preset=m.get("rawnr", {}).get("preset", "quality"),
             bit_depth=bit_depth,
             white_level=white_level,
+            parity_mode=m.get("rawnr", {}).get("parity_mode", False),
         )
         self._modules["demosaic"] = Demosaic(
             pattern=pattern,
@@ -124,7 +125,8 @@ class ISPipeline:
         )
         self._modules["false_color"] = FalseColor(
             strength=m.get("false_color", {}).get("strength", 1.0),
-            edge_threshold=m.get("false_color", {}).get("edge_threshold", 0.05)
+            edge_threshold=m.get("false_color", {}).get("edge_threshold", 0.05),
+            parity_mode=m.get("false_color", {}).get("parity_mode", False),
         )
         self._modules["awb"] = AWB(
             gain=m.get("awb", {}).get("gain", [1.0, 1.0, 1.0]),
@@ -145,13 +147,15 @@ class ISPipeline:
         self._modules["chroma_denoise"] = ChromaDenoise(
             d=m.get("chroma_denoise", {}).get("d", 9),
             sigma_color=m.get("chroma_denoise", {}).get("sigma_color", 50),
-            sigma_space=m.get("chroma_denoise", {}).get("sigma_space", 50)
+            sigma_space=m.get("chroma_denoise", {}).get("sigma_space", 50),
+            parity_mode=m.get("chroma_denoise", {}).get("parity_mode", False),
         )
         self._modules["sharpen"] = Sharpen(
             algo=m.get("sharpen", {}).get("algo", "conv"),
             strength=m.get("sharpen", {}).get("strength", 1.0),
             iso=m.get("sharpen", {}).get("iso", 100),
-            noise_adaptive=m.get("sharpen", {}).get("noise_adaptive", True)
+            noise_adaptive=m.get("sharpen", {}).get("noise_adaptive", True),
+            parity_mode=m.get("sharpen", {}).get("parity_mode", False),
         )
         self._modules["tone_mapping"] = ToneMapping(
             algo=m.get("tone_mapping", {}).get("algo", "global"),
@@ -455,6 +459,73 @@ class ISPipeline:
             x = self._run_module(name, stage, x, module, callback)
 
         return np.clip(x, 0, 1).astype(np.float32)
+
+    def run_be_with_intermediates(self, raw, enable_modules=None, callback=None,
+                                   use_3a=False, pattern=None):
+        """Run BE pipeline and capture intermediate outputs at each stage.
+
+        Returns (final_rgb, intermediates_dict) where intermediates_dict maps
+        module name to a dict with:
+          - data: numpy array (the module's output)
+          - stage: "FE" or "BE"
+          - is_bayer: True if output is still in Bayer RAW domain (2D)
+          - shape: tuple
+          - dtype: str
+          - range: (min, max) tuple
+        """
+        intermediates = {}
+        raw_copy = raw.copy()
+        pattern = pattern or self.cfg.get("isp", {}).get("bayer_pattern", "RGGB")
+
+        intermediates["input"] = {
+            "data": raw_copy.copy(),
+            "stage": "RAW",
+            "is_bayer": True,
+            "shape": raw_copy.shape,
+            "dtype": str(raw_copy.dtype),
+            "range": (float(np.nanmin(raw_copy)), float(np.nanmax(raw_copy))),
+        }
+
+        x = raw_copy
+        skip_done = set()
+
+        if use_3a and self._is_module_enabled("blc"):
+            x = self._run_module("blc", "FE", x, self._modules["blc"], callback)
+            intermediates["blc"] = {
+                "data": x.copy(),
+                "stage": "FE",
+                "is_bayer": True,
+                "shape": x.shape,
+                "dtype": str(x.dtype),
+                "range": (float(np.nanmin(x)), float(np.nanmax(x))),
+            }
+            self._prepare_3a(x, pattern)
+            skip_done = {"blc"}
+
+        for name in self.MODULE_ORDER:
+            if name in skip_done:
+                continue
+            if enable_modules is not None and name not in enable_modules:
+                continue
+            if not self._is_module_enabled(name):
+                continue
+            module = self._modules.get(name)
+            if module is None:
+                continue
+            stage = "FE" if name in self.RAW_STAGE else "BE"
+            x = self._run_module(name, stage, x, module, callback)
+            is_bayer = name in self.RAW_STAGE
+            intermediates[name] = {
+                "data": x.copy(),
+                "stage": stage,
+                "is_bayer": is_bayer,
+                "shape": x.shape,
+                "dtype": str(x.dtype),
+                "range": (float(np.nanmin(x)), float(np.nanmax(x))),
+            }
+
+        final = np.clip(x, 0, 1).astype(np.float32)
+        return final, intermediates
 
     def run_pe(self, rgb, pe_modules=None, callback=None, scale_target=None, scale_factor=None):
         if pe_modules is None:
